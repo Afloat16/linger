@@ -1,5 +1,5 @@
 {
-  "name": "Session parts current-source fast checks",
+  "name": "Session parts baseline diagnosis and remaining gates",
   "on": {
     "push": {
       "branches": [
@@ -12,10 +12,51 @@
     "contents": "read"
   },
   "jobs": {
-    "validate": {
-      "name": "Exact source full fast-check gate",
+    "baseline": {
+      "name": "Reproduce four existing baseline lint findings",
       "runs-on": "ubuntu-latest",
-      "timeout-minutes": 45,
+      "timeout-minutes": 20,
+      "env": {
+        "BASE": "4fdb4072a1507827bd5d23ae61aba76b3f76cb68"
+      },
+      "steps": [
+        {
+          "uses": "actions/checkout@v7",
+          "with": {
+            "repository": "Afloat16/linger",
+            "ref": "4fdb4072a1507827bd5d23ae61aba76b3f76cb68",
+            "fetch-depth": 0
+          }
+        },
+        {
+          "name": "Verify baseline identity and unchanged daemon files",
+          "shell": "bash",
+          "run": "set -euo pipefail\ntest \"$(git rev-parse HEAD)\" = \"4fdb4072a1507827bd5d23ae61aba76b3f76cb68\"\ntest \"$(git rev-parse 'HEAD^{tree}')\" = \"7a53dce42cf962352bb35a317da1dfbb3621df01\"\ntest -z \"$(git status --porcelain --untracked-files=all)\"\ngit diff --exit-code \"4fdb4072a1507827bd5d23ae61aba76b3f76cb68\" \"bb3f59bf041001bd9c856c50378a1a5057b9f539\" -- apps/computer apps/teamhub .github/actions/setup .node-version Makefile\n"
+        },
+        {
+          "uses": "./.github/actions/setup",
+          "with": {
+            "node": "false",
+            "install": "false"
+          }
+        },
+        {
+          "name": "Confirm original lint findings on unchanged baseline",
+          "shell": "bash",
+          "run": "set -euo pipefail\nlog_path=\"$RUNNER_TEMP/session-parts-baseline-lint.log\"\nif make -C apps/teamhub lint-go-daemon >\"$log_path\" 2>&1; then\n  cat \"$log_path\"\n  echo \"Expected baseline lint failure was not reproduced\"\n  exit 1\nfi\ncat \"$log_path\"\npython3 - \"$log_path\" <<'PY'\nimport pathlib, sys\ntext = pathlib.Path(sys.argv[1]).read_text()\nexpected = [\n    \"linux.go:717:3: error is not nil\",\n    \"cua.go:3108:23: directive\",\n    \"ui_runtime.go:295:21: error-strings\",\n    \"window_share_other.go:16:28: func\",\n    \"4 issues:\",\n]\nfor message in expected:\n    assert message in text, message\nprint(\"All four unchanged baseline lint findings reproduced.\")\nPY\n"
+        },
+        {
+          "name": "Verify baseline stayed unchanged",
+          "if": "always()",
+          "shell": "bash",
+          "run": "set -euo pipefail\ntest \"$(git rev-parse HEAD)\" = \"4fdb4072a1507827bd5d23ae61aba76b3f76cb68\"\ntest \"$(git rev-parse 'HEAD^{tree}')\" = \"7a53dce42cf962352bb35a317da1dfbb3621df01\"\ntest -z \"$(git status --porcelain --untracked-files=all)\"\ngit diff --exit-code \"4fdb4072a1507827bd5d23ae61aba76b3f76cb68\" \"bb3f59bf041001bd9c856c50378a1a5057b9f539\" -- apps/computer apps/teamhub .github/actions/setup .node-version Makefile\n"
+        }
+      ]
+    },
+    "remaining": {
+      "name": "Remaining Go and gateway checks on PR source",
+      "runs-on": "ubuntu-latest",
+      "timeout-minutes": 35,
       "env": {
         "BASE": "4fdb4072a1507827bd5d23ae61aba76b3f76cb68",
         "FOLLOWUP_SOURCE_SHA": "bb3f59bf041001bd9c856c50378a1a5057b9f539",
@@ -31,7 +72,7 @@
           }
         },
         {
-          "name": "Verify precise source before setup",
+          "name": "Verify current PR source",
           "shell": "bash",
           "run": "set -euo pipefail\npython3 - <<'PY'\nimport os, subprocess\ndef git(*args):\n    return subprocess.check_output([\"git\", *args], text=True).strip()\nassert git(\"rev-parse\", \"HEAD\") == os.environ[\"FOLLOWUP_SOURCE_SHA\"]\nassert git(\"rev-parse\", \"HEAD^{tree}\") == os.environ[\"FOLLOWUP_SOURCE_TREE\"]\nassert git(\"rev-parse\", \"HEAD^\") == os.environ[\"BASE\"]\nexpected = {\n    \"apps/node-services/src/memory/session-parts.ts\": \"91df290d76ef51a81dc7f9050dd37368565c9f51\",\n    \"apps/node-services/tests/memory/session-parts-unicode.test.ts\": \"78de188f3a5061baf75d880145d75b41ce5489d7\",\n}\nassert set(git(\"diff\", \"--name-only\", os.environ[\"BASE\"], \"HEAD\").splitlines()) == set(expected)\nfor path, blob in expected.items():\n    assert git(\"hash-object\", path) == blob, path\nassert not git(\"status\", \"--porcelain\", \"--untracked-files=all\")\nprint(\"Exact source, parent, tree, two file blobs and clean worktree verified.\")\nPY"
         },
@@ -39,17 +80,18 @@
           "uses": "./.github/actions/setup"
         },
         {
-          "name": "Focused Unicode boundary regressions",
+          "name": "Run remaining computer Go and Python gate",
           "shell": "bash",
-          "run": "set -euo pipefail\npnpm --filter @linger/node-services exec vitest run tests/memory/session-parts-unicode.test.ts --maxWorkers=1"
+          "run": "set -euo pipefail\nmake check-computer-go"
         },
         {
-          "name": "Complete selected fast checks on current source",
+          "name": "Run remaining Go daemon gateway process gate",
+          "if": "!cancelled()",
           "shell": "bash",
-          "run": "set -euo pipefail\nmake check BASE=\"$BASE\""
+          "run": "set -euo pipefail\nLINGER_GO_LOCAL_DAEMON_TEST=1 bash \"$PWD/apps/computer/run-test.sh\" pnpm --filter @linger/node-services exec vitest run --project agent tests/agent/runner-gateway/go-local-daemon-process.test.ts --maxWorkers=2"
         },
         {
-          "name": "Verify precise source after validation",
+          "name": "Verify current PR source stayed unchanged",
           "if": "always()",
           "shell": "bash",
           "run": "set -euo pipefail\npython3 - <<'PY'\nimport os, subprocess\ndef git(*args):\n    return subprocess.check_output([\"git\", *args], text=True).strip()\nassert git(\"rev-parse\", \"HEAD\") == os.environ[\"FOLLOWUP_SOURCE_SHA\"]\nassert git(\"rev-parse\", \"HEAD^{tree}\") == os.environ[\"FOLLOWUP_SOURCE_TREE\"]\nassert git(\"rev-parse\", \"HEAD^\") == os.environ[\"BASE\"]\nexpected = {\n    \"apps/node-services/src/memory/session-parts.ts\": \"91df290d76ef51a81dc7f9050dd37368565c9f51\",\n    \"apps/node-services/tests/memory/session-parts-unicode.test.ts\": \"78de188f3a5061baf75d880145d75b41ce5489d7\",\n}\nassert set(git(\"diff\", \"--name-only\", os.environ[\"BASE\"], \"HEAD\").splitlines()) == set(expected)\nfor path, blob in expected.items():\n    assert git(\"hash-object\", path) == blob, path\nassert not git(\"status\", \"--porcelain\", \"--untracked-files=all\")\nprint(\"Exact source, parent, tree, two file blobs and clean worktree verified.\")\nPY"
