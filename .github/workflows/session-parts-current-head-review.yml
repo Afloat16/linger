@@ -1,0 +1,60 @@
+{
+  "name": "Session parts current-source fast checks",
+  "on": {
+    "push": {
+      "branches": [
+        "validate/session-parts-fast-gate-20261203"
+      ]
+    },
+    "workflow_dispatch": {}
+  },
+  "permissions": {
+    "contents": "read"
+  },
+  "jobs": {
+    "validate": {
+      "name": "Exact source full fast-check gate",
+      "runs-on": "ubuntu-latest",
+      "timeout-minutes": 45,
+      "env": {
+        "BASE": "4fdb4072a1507827bd5d23ae61aba76b3f76cb68",
+        "FOLLOWUP_SOURCE_SHA": "bb3f59bf041001bd9c856c50378a1a5057b9f539",
+        "FOLLOWUP_SOURCE_TREE": "4da3153a14101fb2d3d5d7ef02ac6123ff1f866b"
+      },
+      "steps": [
+        {
+          "uses": "actions/checkout@v7",
+          "with": {
+            "repository": "Afloat16/linger",
+            "ref": "bb3f59bf041001bd9c856c50378a1a5057b9f539",
+            "fetch-depth": 0
+          }
+        },
+        {
+          "name": "Verify precise source before setup",
+          "shell": "bash",
+          "run": "set -euo pipefail\npython3 - <<'PY'\nimport os, subprocess\ndef git(*args):\n    return subprocess.check_output([\"git\", *args], text=True).strip()\nassert git(\"rev-parse\", \"HEAD\") == os.environ[\"FOLLOWUP_SOURCE_SHA\"]\nassert git(\"rev-parse\", \"HEAD^{tree}\") == os.environ[\"FOLLOWUP_SOURCE_TREE\"]\nassert git(\"rev-parse\", \"HEAD^\") == os.environ[\"BASE\"]\nexpected = {\n    \"apps/node-services/src/memory/session-parts.ts\": \"91df290d76ef51a81dc7f9050dd37368565c9f51\",\n    \"apps/node-services/tests/memory/session-parts-unicode.test.ts\": \"78de188f3a5061baf75d880145d75b41ce5489d7\",\n}\nassert set(git(\"diff\", \"--name-only\", os.environ[\"BASE\"], \"HEAD\").splitlines()) == set(expected)\nfor path, blob in expected.items():\n    assert git(\"hash-object\", path) == blob, path\nassert not git(\"status\", \"--porcelain\", \"--untracked-files=all\")\nprint(\"Exact source, parent, tree, two file blobs and clean worktree verified.\")\nPY"
+        },
+        {
+          "uses": "./.github/actions/setup"
+        },
+        {
+          "name": "Focused Unicode boundary regressions",
+          "shell": "bash",
+          "run": "set -euo pipefail\npnpm --filter @linger/node-services exec vitest run tests/memory/session-parts-unicode.test.ts --maxWorkers=1"
+        },
+        {
+          "name": "Complete selected fast checks on current source",
+          "shell": "bash",
+          "run": "set -euo pipefail\nmake check BASE=\"$BASE\""
+        },
+        {
+          "name": "Verify precise source after validation",
+          "if": "always()",
+          "shell": "bash",
+          "run": "set -euo pipefail\npython3 - <<'PY'\nimport os, subprocess\ndef git(*args):\n    return subprocess.check_output([\"git\", *args], text=True).strip()\nassert git(\"rev-parse\", \"HEAD\") == os.environ[\"FOLLOWUP_SOURCE_SHA\"]\nassert git(\"rev-parse\", \"HEAD^{tree}\") == os.environ[\"FOLLOWUP_SOURCE_TREE\"]\nassert git(\"rev-parse\", \"HEAD^\") == os.environ[\"BASE\"]\nexpected = {\n    \"apps/node-services/src/memory/session-parts.ts\": \"91df290d76ef51a81dc7f9050dd37368565c9f51\",\n    \"apps/node-services/tests/memory/session-parts-unicode.test.ts\": \"78de188f3a5061baf75d880145d75b41ce5489d7\",\n}\nassert set(git(\"diff\", \"--name-only\", os.environ[\"BASE\"], \"HEAD\").splitlines()) == set(expected)\nfor path, blob in expected.items():\n    assert git(\"hash-object\", path) == blob, path\nassert not git(\"status\", \"--porcelain\", \"--untracked-files=all\")\nprint(\"Exact source, parent, tree, two file blobs and clean worktree verified.\")\nPY"
+        }
+      ]
+    }
+  }
+}
