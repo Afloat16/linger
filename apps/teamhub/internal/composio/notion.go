@@ -370,10 +370,10 @@ func notionPropertyPlain(raw json.RawMessage) string {
 		Select *struct {
 			Name string `json:"name"`
 		} `json:"select"`
-		URL      string   `json:"url"`
-		Email    string   `json:"email"`
-		Checkbox bool     `json:"checkbox"`
-		Number   *float64 `json:"number"`
+		URL      string       `json:"url"`
+		Email    string       `json:"email"`
+		Checkbox bool         `json:"checkbox"`
+		Number   *json.Number `json:"number"`
 	}
 	if json.Unmarshal(raw, &property) != nil {
 		return ""
@@ -398,7 +398,7 @@ func notionPropertyPlain(raw json.RawMessage) string {
 		return "no"
 	case "number":
 		if property.Number != nil {
-			return strings.TrimRight(strings.TrimRight(fmt.Sprintf("%f", *property.Number), "0"), ".")
+			return property.Number.String()
 		}
 	}
 	return ""
