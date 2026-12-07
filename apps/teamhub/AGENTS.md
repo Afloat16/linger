@@ -95,6 +95,8 @@ Go service owning Human HTTP/SSE, Agent callbacks, and active product state.
   its answer in between.
 - Slack imports with thread replies enabled expand history messages with
   replies when their thread ID is absent or matches their message ID.
+- Notion code imports use fences longer than any embedded backtick run, so
+  Markdown examples remain literal code in imported Documents.
 - `internal/<feature>`: business behavior, transactions and data access with
   package tests: `collaboration` (Human Rooms and Messages),
   `agentregistry` (Agents, starter Agents, Skill bindings, Another Me),

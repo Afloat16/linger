@@ -277,7 +277,18 @@ func notionBlockLine(block notionBlock) string {
 	case "callout":
 		return notionRichPlain(block.Callout)
 	case "code":
-		return "```\n" + strings.TrimSuffix(notionRichPlain(block.Code), "\n") + "\n```"
+		code := strings.TrimSuffix(notionRichPlain(block.Code), "\n")
+		fenceLength, run := 3, 0
+		for _, character := range code {
+			if character == '`' {
+				run++
+				fenceLength = max(fenceLength, run+1)
+			} else {
+				run = 0
+			}
+		}
+		fence := strings.Repeat("`", fenceLength)
+		return fence + "\n" + code + "\n" + fence
 	case "divider":
 		return "---"
 	case "paragraph":
