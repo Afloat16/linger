@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"sort"
 	"strings"
 )
 
@@ -343,8 +344,13 @@ func firstNotionTitle(properties map[string]json.RawMessage) string {
 
 func notionPropertyValues(properties map[string]json.RawMessage) []string {
 	values := make([]string, 0, len(properties))
-	for name, raw := range properties {
-		text := notionPropertyPlain(raw)
+	names := make([]string, 0, len(properties))
+	for name := range properties {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		text := notionPropertyPlain(properties[name])
 		if text == "" {
 			continue
 		}
