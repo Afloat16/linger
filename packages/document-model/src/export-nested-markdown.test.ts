@@ -72,6 +72,92 @@ describe("nested Markdown exports", () => {
     expect(input.state.stateBytes).toEqual(original);
   });
 
+  it.each([
+    { type: "bulletListItem" },
+    { type: "numberedListItem", props: { start: 10 } },
+  ] as const)(
+    "keeps descendants inside a $type with first-line padding",
+    async (parentBlock) => {
+      const contents = [
+        " Parent",
+        "  Parent",
+        "   Parent",
+        "\tParent",
+        "    Parent",
+        "",
+        [
+          { type: "text" as const, text: " ", styles: {} },
+          {
+            type: "text" as const,
+            text: "Parent",
+            styles: { bold: true as const },
+          },
+        ],
+      ];
+      for (const content of contents) {
+        const result = await exportRoomDocumentRevision(
+          exportInput([
+            {
+              id: "block_padded_parent",
+              ...parentBlock,
+              content,
+              children: [
+                { id: "block_child", type: "bulletListItem", content: "Child" },
+                {
+                  id: "block_file",
+                  type: "file",
+                  props: {
+                    url: "document-asset:asset_file",
+                    name: "report.pdf",
+                    caption: "Attachment summary",
+                  },
+                },
+                {
+                  id: "block_toggle",
+                  type: "toggleListItem",
+                  content: "Expandable",
+                  children: [
+                    {
+                      id: "block_detail",
+                      type: "paragraph",
+                      content: "Detail text",
+                    },
+                  ],
+                },
+              ],
+            },
+          ]),
+        );
+        const tree = markdownParser.parse(
+          new TextDecoder().decode(result.bytes),
+        );
+        expect(tree.children).toHaveLength(1);
+        const parent = tree.children[0];
+        if (parent?.type !== "list")
+          throw new Error("Expected the parent list");
+        expect(parent.children).toHaveLength(1);
+        const descendants = parent.children[0]!.children;
+        expect(descendants.some((node) => node.type === "list")).toBe(true);
+        expect(
+          descendants.some(
+            (node) =>
+              node.type === "paragraph" &&
+              node.children.some(
+                (child) =>
+                  child.type === "link" &&
+                  child.url === "document-asset:asset_file",
+              ),
+          ),
+        ).toBe(true);
+        expect(
+          descendants.some(
+            (node) => node.type === "html" && node.value.includes("<details>"),
+          ),
+        ).toBe(true);
+      }
+    },
+  );
+
   it("keeps custom children inside an empty parent list item", async () => {
     const input = exportInput([
       {
