@@ -1,4 +1,4 @@
-import { gunzipSync } from "node:zlib";
+import { crc32, gunzipSync } from "node:zlib";
 
 import JSZip from "jszip";
 
@@ -167,8 +167,14 @@ function inspectZipEntries(source: Uint8Array): InspectedZipEntry[] {
     ) {
       throw new DocumentNormalizationError("DOCUMENT_SOURCE_INVALID");
     }
-    const name = decoder.decode(
+    const name = decodeZipFilename(
       source.subarray(cursor + 46, cursor + 46 + filenameLength),
+      source.subarray(
+        cursor + 46 + filenameLength,
+        cursor + 46 + filenameLength + extraLength,
+      ),
+      flags,
+      decoder,
     );
     cursor = entryEnd;
     if (name.endsWith("/")) continue;
@@ -214,6 +220,36 @@ function inspectZipEntries(source: Uint8Array): InspectedZipEntry[] {
   return entries.sort((left, right) =>
     left.name < right.name ? -1 : left.name > right.name ? 1 : 0,
   );
+}
+
+function decodeZipFilename(
+  filename: Uint8Array,
+  extra: Uint8Array,
+  flags: number,
+  decoder: TextDecoder,
+): string {
+  if ((flags & 0x800) !== 0) return decoder.decode(filename);
+  // The extra fields were bounds-checked by containsZip64Extra. Match JSZip's
+  // Unicode path selection so the inspected name is also the extracted name.
+  const view = new DataView(extra.buffer, extra.byteOffset, extra.byteLength);
+  let unicodePath: Uint8Array | undefined;
+  for (let offset = 0; offset < extra.byteLength; ) {
+    const length = view.getUint16(offset + 2, true);
+    if (view.getUint16(offset, true) === 0x7075) {
+      unicodePath = extra.subarray(offset + 4, offset + 4 + length);
+    }
+    offset += 4 + length;
+  }
+  if (unicodePath && unicodePath.byteLength >= 5 && unicodePath[0] === 1) {
+    const checksum = new DataView(
+      unicodePath.buffer,
+      unicodePath.byteOffset,
+      unicodePath.byteLength,
+    ).getUint32(1, true);
+    if (checksum === crc32(filename))
+      return decoder.decode(unicodePath.subarray(5));
+  }
+  return decoder.decode(filename);
 }
 
 function inspectLocalZipEntry(
