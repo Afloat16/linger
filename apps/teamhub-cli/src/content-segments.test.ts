@@ -62,6 +62,11 @@ describe("ordinary body Actor references", () => {
     "    [@Alice](user:actor_alice)\n",
     "\\[@Alice](user:actor_alice)",
     "[website](https://example.com)",
+    '[website](https://example.test "[@Alice](user:actor_alice)")',
+    "[website](https://example.test/[@Alice](user:actor_alice))",
+    '[id]: https://example.test "[@Alice](user:actor_alice)"\n\n[id]',
+    '[id]: https://example.test "[@Alice](user:bad/id)"\n\n[id]',
+
     "@Alice",
   ])(
     "does not turn code, escapes or ordinary links into a reference: %s",

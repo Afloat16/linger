@@ -4,6 +4,7 @@ import { echo, inputIssue, invalidInput } from "./input-issues.js";
 
 interface Node {
   type: string;
+  url?: string;
   children?: Node[];
   position?: { start: { offset?: number }; end: { offset?: number } };
 }
@@ -17,7 +18,10 @@ function markdownRanges(content: string, types: readonly string[]): Range[] {
   const tree = unified().use(remarkParse).parse(content) as Node;
   const ranges: Range[] = [];
   const visit = (node: Node) => {
-    if (types.includes(node.type)) {
+    if (
+      types.includes(node.type) &&
+      !(node.type === "link" && /^(?:user|agent):/u.test(node.url ?? ""))
+    ) {
       const start = node.position?.start.offset;
       const end = node.position?.end.offset;
       if (start !== undefined && end !== undefined) ranges.push({ start, end });
@@ -60,6 +64,8 @@ export function parseActorReferences(
     "image",
     "imageReference",
     "linkReference",
+    "link",
+    "definition",
   ]);
   const segments: Record<string, unknown>[] = [];
   // Whitespace around or between mentions is not a sendable text segment.
