@@ -344,6 +344,37 @@ describe("reviewed Connector command boundaries", () => {
     expect((await f.run(command)).code).toBe(0);
     expect(f.calls.filter((x) => x.url.endsWith("/execute"))).toHaveLength(1);
   });
+  it("reads every sequential Gmail MIME body section", async () => {
+    const f = await fixture("gmail", (slug) => {
+      expect(slug).toBe("GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID");
+      return {
+        ...mail,
+        payload: {
+          mimeType: "multipart/mixed",
+          headers: mail.payload.headers,
+          parts: [
+            { ...mail.payload, headers: undefined },
+            {
+              mimeType: "application/pdf",
+              filename: "report.pdf",
+              body: { attachmentId: "attachment_one", size: 12 },
+            },
+            {
+              mimeType: "text/plain",
+              body: { data: Buffer.from("Follow-up").toString("base64url") },
+            },
+          ],
+        },
+      };
+    });
+    const read = await f.run(["gmail", "read", "message_one"]);
+    expect(read.code).toBe(0);
+    expect(read.result.mail).toMatchObject({
+      bodyText: "Body\n\nFollow-up",
+      attachments: [{ attachmentId: "attachment_one", name: "report.pdf" }],
+    });
+  });
+
   it("retains unconsumed Gmail thread messages and binds the next page to its account", async () => {
     const f = await fixture("gmail", (slug) =>
       slug === "GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID"

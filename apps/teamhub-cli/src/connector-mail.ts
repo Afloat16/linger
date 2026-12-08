@@ -1352,7 +1352,9 @@ export function decodeMail(
   result.cc = parseAddresses(header(raw, "cc"));
   if (draft) result.bcc = parseAddresses(header(raw, "bcc"));
   const attachments: Json[] = [];
-  const visit = (part: Json) => {
+  type MailBody = Partial<Record<"bodyText" | "bodyHtml", string>>;
+  const visit = (part: Json): MailBody => {
+    const contents: MailBody = {};
     const body =
       part.body && typeof part.body === "object" ? (part.body as Json) : {};
     const headers = Array.isArray(part.headers) ? (part.headers as Json[]) : [];
@@ -1379,12 +1381,28 @@ export function decodeMail(
       const decoded = new TextDecoder("utf-8", { fatal: true }).decode(
         Buffer.from(body.data, "base64url"),
       );
-      result[part.mimeType === "text/html" ? "bodyHtml" : "bodyText"] = decoded;
+      contents[part.mimeType === "text/html" ? "bodyHtml" : "bodyText"] =
+        decoded;
     }
-    if (Array.isArray(part.parts)) part.parts.forEach((x) => visit(record(x)));
+    if (Array.isArray(part.parts)) {
+      const mixed = String(part.mimeType).toLowerCase() === "multipart/mixed";
+      for (const child of part.parts) {
+        const nested = visit(record(child));
+        for (const field of ["bodyText", "bodyHtml"] as const) {
+          const fragment = nested[field];
+          if (fragment === undefined) continue;
+          // Mixed parts are sequential; alternatives replace the same format.
+          contents[field] =
+            mixed && contents[field] !== undefined
+              ? `${contents[field]}\n\n${fragment}`
+              : fragment;
+        }
+      }
+    }
+    return contents;
   };
   if (raw.payload && typeof raw.payload === "object")
-    visit(record(raw.payload));
+    Object.assign(result, visit(record(raw.payload)));
   if (
     result.bodyText === undefined &&
     result.bodyHtml === undefined &&
