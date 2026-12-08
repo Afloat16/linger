@@ -78,6 +78,8 @@ teamhub agent update --agent-id <actor-id> --prompt-file ./reviewer.md --json
 
 ## Windows Subsystem for Linux
 
+Host file reads and Skill folder packing distinguish the parent path segment `..` from ordinary names such as `..notes.md` or `..review`. These names remain inside the selected Playground; parent traversal, symlink and hardlink checks still apply.
+
 When Pi runs the Desktop TeamHub CLI from WSL, use Linux paths directly for Room message attachments (`--attach` and JSON `content-path`), command input files (`--file`, `--prompt-file`), and `docs` file and image arguments. Quote paths with spaces. Message text is passed through as text.
 
 Connected application commands may have their own file options. For those options, convert an absolute Linux path explicitly, for example `gdrive download ... --output "$(wslpath -w /home/me/report.pdf)"`.
