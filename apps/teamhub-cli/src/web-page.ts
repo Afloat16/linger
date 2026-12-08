@@ -235,6 +235,7 @@ export async function htmlToMarkdown(
 }
 
 function find(node: HastNode, tagName: string): HastNode | undefined {
+  if (hidden(node)) return undefined;
   if (node.tagName === tagName) return node;
   for (const child of node.children ?? []) {
     const found = find(child, tagName);
@@ -244,8 +245,18 @@ function find(node: HastNode, tagName: string): HastNode | undefined {
 }
 
 function findAll(node: HastNode, tagName: string): HastNode[] {
+  if (hidden(node)) return [];
   if (node.tagName === tagName) return [node];
   return (node.children ?? []).flatMap((child) => findAll(child, tagName));
+}
+
+function hidden(node: HastNode): boolean {
+  const properties = node.properties ?? {};
+  return (
+    (properties.hidden !== undefined && properties.hidden !== false) ||
+    properties.ariaHidden === true ||
+    properties.ariaHidden === "true"
+  );
 }
 
 function textOf(node: HastNode | undefined): string {
@@ -298,9 +309,7 @@ function prune(
     const properties = child.properties ?? {};
     const code = inCode || tag === "pre" || tag === "code";
     if (
-      (properties.hidden !== undefined && properties.hidden !== false) ||
-      properties.ariaHidden === true ||
-      properties.ariaHidden === "true" ||
+      hidden(child) ||
       (dropChrome && chrome.has(tag)) ||
       (typeof properties.role === "string" &&
         droppedRoles.has(properties.role)) ||
