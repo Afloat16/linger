@@ -78,8 +78,6 @@ teamhub agent update --agent-id <actor-id> --prompt-file ./reviewer.md --json
 
 ## Windows Subsystem for Linux
 
-Skill package identity hashing reads its pinned file snapshots directly, without allocating a second full copy of the package. The digest and canonical path ordering stay unchanged, and the input byte views are not mutated.
-
 When Pi runs the Desktop TeamHub CLI from WSL, use Linux paths directly for Room message attachments (`--attach` and JSON `content-path`), command input files (`--file`, `--prompt-file`), and `docs` file and image arguments. Quote paths with spaces. Message text is passed through as text.
 
 Connected application commands may have their own file options. For those options, convert an absolute Linux path explicitly, for example `gdrive download ... --output "$(wslpath -w /home/me/report.pdf)"`.
