@@ -243,17 +243,21 @@ function repairPlainScalar(value: string): string {
     return value;
   }
   try {
-    const parsed: unknown = parse(value, {
+    parse(`value: ${value}`, {
       maxAliasCount: 100,
       schema: "core",
       uniqueKeys: true,
     });
     // Repairing another field must not turn comments into data or remove
-    // literal quotes from an already valid scalar.
-    if (parsed === null || typeof parsed !== "object") return value;
+    // literal quotes from an already valid mapping value.
+    return value;
   } catch {
     // Malformed scalars still use the conservative repairs below.
   }
+  const quoted = /^(?:"(?:\\.|[^"\\])*"|'(?:''|[^'])*')/u.exec(value)?.[0];
+  // A closed quoted value followed by invalid syntax is not a missing quote.
+  // Retain only the existing repair for one extra closing quote.
+  if (quoted && value !== `${quoted}${value[0]}`) return value;
   if (value.startsWith('"')) {
     if (value.endsWith('""') && !isEscaped(value, value.length - 2)) {
       return JSON.stringify(value.slice(1, -2));

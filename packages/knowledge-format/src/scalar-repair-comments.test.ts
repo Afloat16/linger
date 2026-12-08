@@ -1,5 +1,9 @@
 import { expect, it } from "vitest";
-import { normalizeOkfMarkdown, parseOkfFrontmatter } from "./index.js";
+import {
+  normalizeOkfMarkdown,
+  parseOkfFrontmatter,
+  validateOkfDocument,
+} from "./index.js";
 
 it.each([
   ["title: Release # note: internal", "title", "Release"],
@@ -13,6 +17,8 @@ it.each([
     "description",
     'Use the literal closing quote"',
   ],
+  ["title: ... continued # note: draft", "title", "... continued"],
+  ['description: ... quote"', "description", '... quote"'],
 ])(
   "preserves an already valid scalar while repairing another field: %s",
   (line, field, value) => {
@@ -25,3 +31,43 @@ it.each([
     expect(normalized).toContain(line);
   },
 );
+
+it.each([
+  '"Phase 1": kickoff',
+  "'Phase 1': kickoff",
+  '"Phase 1": kickoff""',
+  "'Phase 1': kickoff''",
+])("rejects a closed quoted value followed by mapping syntax: %s", (value) => {
+  const content = `---\ntype: Memory\ntitle: ${value}\ncustom: missing: colon\n---\n`;
+  const parsed = parseOkfFrontmatter(content);
+  expect(parsed.fields).toBeUndefined();
+  expect(parsed.issues).toMatchObject([{ code: "invalid_yaml" }]);
+  expect(
+    validateOkfDocument(content, { relativePath: "memory.md" }).valid,
+  ).toBe(false);
+  expect(normalizeOkfMarkdown(content)).toBe(content);
+});
+
+it("repairs a colon-bearing value that only parses as a standalone YAML document", () => {
+  const value = '--- "a: b" # note';
+  const content = `---\ntype: Memory\ntitle: ${value}\n---\n`;
+  const normalized = normalizeOkfMarkdown(content);
+  expect(parseOkfFrontmatter(normalized)).toMatchObject({
+    fields: { title: value },
+    issues: [],
+  });
+  expect(
+    validateOkfDocument(normalized, { relativePath: "memory.md" }).valid,
+  ).toBe(true);
+});
+
+it.each([
+  ['"Delivery""', "Delivery"],
+  ["'Delivery''", "Delivery'"],
+])("retains the existing quoted-value interpretation: %s", (value, title) => {
+  const content = `---\ntype: Memory\ntitle: ${value}\n---\n`;
+  expect(parseOkfFrontmatter(content)).toMatchObject({
+    fields: { title },
+    issues: [],
+  });
+});
