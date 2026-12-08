@@ -262,7 +262,8 @@ const listContainers = new Set(["div", "ul", "ol", "section", "menu"]);
  * text out of the 20,000 characters.
  */
 function linkList(node: HastNode): boolean {
-  if (!listContainers.has(node.tagName ?? "")) return false;
+  if (!listContainers.has(node.tagName ?? "") || find(node, "article"))
+    return false;
   let links = 0;
   let linkText = 0;
   const count = (item: HastNode) => {
@@ -317,12 +318,7 @@ function prune(
       else if (tag === "img") return [];
       else unwrap = true;
     }
-    prune(
-      child,
-      dropChrome && tag !== "article" && tag !== "main",
-      pageURL,
-      code,
-    );
+    prune(child, dropChrome && tag !== "article", pageURL, code);
     // An icon link with nothing left to show is only noise.
     if (tag === "a" && !plainText(textOf(child)) && !find(child, "img"))
       return [];
