@@ -294,11 +294,34 @@ function markdownBlock(
       .filter((part) => part !== "")
       .join("\n\n");
   }
-  const markdown = normalizeMarkdown(editor.blocksToMarkdownLossy([block]));
+  let markdown = normalizeMarkdown(
+    editor.blocksToMarkdownLossy([{ ...block, children: [] }]),
+  );
   if (blockPlainText(block).trim() !== "" && markdown === "") {
-    return escapeMarkdownText(blockPlainText(block));
+    markdown = escapeMarkdownText(blockPlainText(block));
   }
-  return markdown;
+  let children = normalizeMarkdown(
+    block.children
+      .map((child) => markdownBlock(editor, child, assets))
+      .join("\n\n"),
+  );
+  if (children === "") return markdown;
+  const listMarker = [
+    "bulletListItem",
+    "numberedListItem",
+    "checkListItem",
+  ].includes(block.type)
+    ? /^([-*+]|\d+[.)])(?=\s|$)/u.exec(markdown)?.[1]
+    : undefined;
+  if (listMarker) {
+    const indent = " ".repeat(listMarker.length + 1);
+    children = children
+      .split("\n")
+      .map((line) => (line === "" ? "" : indent + line))
+      .join("\n");
+  }
+  const separator = markdown.trim() === listMarker ? "\n" : "\n\n";
+  return markdown === "" ? children : markdown + separator + children;
 }
 
 function markdownMediaBlock(
