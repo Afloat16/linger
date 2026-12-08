@@ -207,12 +207,11 @@ export async function htmlToMarkdown(
   const title = plainText(textOf(find(tree, "title")))
     .slice(0, maxTitleCharacters)
     .trim();
-  // A lone article is the page's text; several are a feed inside main.
+  // A lone article is the page's text; several form a feed, with or without main.
   const articles = findAll(tree, "article");
   const content =
     (articles.length === 1 ? articles[0] : undefined) ??
     find(tree, "main") ??
-    articles[0] ??
     find(tree, "body") ??
     tree;
   prune(
@@ -318,7 +317,12 @@ function prune(
       else if (tag === "img") return [];
       else unwrap = true;
     }
-    prune(child, dropChrome, pageURL, code);
+    prune(
+      child,
+      dropChrome && tag !== "article" && tag !== "main",
+      pageURL,
+      code,
+    );
     // An icon link with nothing left to show is only noise.
     if (tag === "a" && !plainText(textOf(child)) && !find(child, "img"))
       return [];
