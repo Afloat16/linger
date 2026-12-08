@@ -1,3 +1,4 @@
+import { MIMEType } from "node:util";
 import rehypeParse from "rehype-parse";
 import rehypeRemark from "rehype-remark";
 import remarkGfm from "remark-gfm";
@@ -179,17 +180,55 @@ async function readPage(
   }
 }
 
-/** Decodes with the served charset, else an HTML meta charset, else UTF-8. */
+/** Unicode signatures precede HTTP and actual HTML encoding declarations. */
 function decode(bytes: Buffer, contentType: string, sniff: boolean): string {
-  let label = /charset\s*=\s*"?([\w.:-]+)/iu.exec(contentType)?.[1];
-  if (!label && sniff)
-    label = /<meta[^>]+charset\s*=\s*["']?([\w.:-]+)/iu.exec(
-      bytes.subarray(0, 4096).toString("latin1"),
-    )?.[1];
-  try {
-    return new TextDecoder(label ?? "utf-8").decode(bytes);
-  } catch {
+  if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf)
     return new TextDecoder("utf-8").decode(bytes);
+  if (bytes[0] === 0xff && bytes[1] === 0xfe)
+    return new TextDecoder("utf-16le").decode(bytes);
+  if (bytes[0] === 0xfe && bytes[1] === 0xff)
+    return new TextDecoder("utf-16be").decode(bytes);
+  let selected = charsetDecoder(declaredCharset(contentType));
+  if (!selected && sniff) {
+    const prefix = unified()
+      .use(rehypeParse)
+      .parse(bytes.subarray(0, 4096).toString("latin1")) as unknown as HastNode;
+    for (const meta of findAll(prefix, "meta")) {
+      const properties = meta.properties ?? {};
+      const pragma = properties.httpEquiv;
+      const contentTypePragma =
+        Array.isArray(pragma) &&
+        pragma.some(
+          (value) =>
+            typeof value === "string" && value.toLowerCase() === "content-type",
+        );
+      const label =
+        typeof properties.charSet === "string"
+          ? properties.charSet
+          : contentTypePragma && typeof properties.content === "string"
+            ? declaredCharset(properties.content)
+            : undefined;
+      selected = charsetDecoder(label);
+      if (selected) break;
+    }
+  }
+  return (selected ?? new TextDecoder("utf-8")).decode(bytes);
+}
+
+function declaredCharset(contentType: string): string | undefined {
+  try {
+    return new MIMEType(contentType).params.get("charset") ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function charsetDecoder(label: string | undefined): TextDecoder | undefined {
+  if (!label) return undefined;
+  try {
+    return new TextDecoder(label);
+  } catch {
+    return undefined;
   }
 }
 
