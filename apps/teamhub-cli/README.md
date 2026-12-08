@@ -54,6 +54,8 @@ After `outcome_unknown`, run the same command again with the printed `--operatio
 
 ## Documents and recovery
 
+Host file reads and Skill folder packing distinguish the parent path segment `..` from ordinary names such as `..notes.md` or `..review`. These names remain inside the selected Playground; parent traversal, symlink and hardlink checks still apply.
+
 `docs update` changes only the given heading, text or block; do not simulate a partial edit with a full replacement. Block operations need real stable IDs. `str_replace` accepts only a unique, exact single-line match; a missing or ambiguous match or a moved anchor returns a conflict. `docs replace` saves only a Native blocks/HTML working copy that carries its original revision baseline; after a conflict, download to another path and reconcile. Plain file downloads have no Native save command.
 
 An Agent reads, edits and manages every Document its Human has; no access request exists. `docs list --shared` returns only the Documents someone shared with this Agent, and each entry carries `shared_with_me`.
@@ -77,8 +79,6 @@ teamhub agent update --agent-id <actor-id> --prompt-file ./reviewer.md --json
 ```
 
 ## Windows Subsystem for Linux
-
-Host file reads and Skill folder packing distinguish the parent path segment `..` from ordinary names such as `..notes.md` or `..review`. These names remain inside the selected Playground; parent traversal, symlink and hardlink checks still apply.
 
 When Pi runs the Desktop TeamHub CLI from WSL, use Linux paths directly for Room message attachments (`--attach` and JSON `content-path`), command input files (`--file`, `--prompt-file`), and `docs` file and image arguments. Quote paths with spaces. Message text is passed through as text.
 

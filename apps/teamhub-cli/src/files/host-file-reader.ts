@@ -270,7 +270,7 @@ const sameIdentity = (
   right: BigIntFileIdentity,
 ): boolean => left.dev === right.dev && left.ino === right.ino;
 
-const containsHostPath = (root: string, candidate: string): boolean => {
+export function containsHostPath(root: string, candidate: string): boolean {
   const relative = path.relative(root, candidate);
   return (
     relative === "" ||
@@ -278,7 +278,7 @@ const containsHostPath = (root: string, candidate: string): boolean => {
       !relative.startsWith(`..${path.sep}`) &&
       !path.isAbsolute(relative))
   );
-};
+}
 
 const unavailable = (message: string): ContextRuntimeFileError =>
   new ContextRuntimeFileError("unavailable", message);
