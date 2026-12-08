@@ -242,14 +242,17 @@ function repairPlainScalar(value: string): string {
   if (value === "" || /^[{[|>&*!%@`]/u.test(value)) {
     return value;
   }
-  if (/^["']/u.test(value)) {
-    try {
-      // A closing quote may be followed by a valid YAML comment.
-      parse(value, { maxAliasCount: 100, schema: "core", uniqueKeys: true });
-      return value;
-    } catch {
-      // Only malformed quoted scalars need the repairs below.
-    }
+  try {
+    const parsed: unknown = parse(value, {
+      maxAliasCount: 100,
+      schema: "core",
+      uniqueKeys: true,
+    });
+    // Repairing another field must not turn comments into data or remove
+    // literal quotes from an already valid scalar.
+    if (parsed === null || typeof parsed !== "object") return value;
+  } catch {
+    // Malformed scalars still use the conservative repairs below.
   }
   if (value.startsWith('"')) {
     if (value.endsWith('""') && !isEscaped(value, value.length - 2)) {

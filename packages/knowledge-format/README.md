@@ -2,4 +2,6 @@
 
 Knowledge Format provides shared YAML-based parsing and serialization helpers for knowledge documents, reused by Memory, the Wiki and other knowledge code.
 
+When repairing malformed front matter, valid scalar values keep their original spelling and comments. A damaged field does not turn another field's trailing comment into metadata or remove its literal closing quote.
+
 The package has no AGENTS.md of its own; commands are the `scripts` in `package.json`, and general conventions are in the root [AGENTS.md](../../AGENTS.md).
