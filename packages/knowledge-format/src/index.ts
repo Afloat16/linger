@@ -254,7 +254,7 @@ function repairPlainScalar(value: string): string {
   } catch {
     // Malformed scalars still use the conservative repairs below.
   }
-  const quoted = /^(?:"(?:\\.|[^"\\])*"|'(?:''|[^'])*')/u.exec(value)?.[0];
+  const quoted = /^(?:"(?:\\.|[^"\\])*"|'(?:''|[^'])*'(?!'))/u.exec(value)?.[0];
   // A closed quoted value followed by invalid syntax is not a missing quote.
   // Retain only the existing repair for one extra closing quote.
   if (quoted && value !== `${quoted}${value[0]}`) return value;

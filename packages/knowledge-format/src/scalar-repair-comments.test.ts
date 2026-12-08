@@ -71,3 +71,16 @@ it.each([
     issues: [],
   });
 });
+
+it("repairs an unclosed single-quoted value containing escaped apostrophes", () => {
+  const content = "---\ntype: Memory\ntitle: 'Client''s summary\n---\n";
+  const normalized = normalizeOkfMarkdown(content);
+  expect(parseOkfFrontmatter(normalized)).toMatchObject({
+    fields: { title: "Client''s summary" },
+    issues: [],
+  });
+  expect(
+    validateOkfDocument(normalized, { relativePath: "memory.md" }).valid,
+  ).toBe(true);
+  expect(normalizeOkfMarkdown(normalized)).toBe(normalized);
+});
