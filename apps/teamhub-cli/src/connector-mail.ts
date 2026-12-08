@@ -1254,6 +1254,14 @@ function header(raw: Json, name: string): string | undefined {
   const h = headers.find((x) => String(x.name).toLowerCase() === name);
   return typeof h?.value === "string" ? h.value : undefined;
 }
+function mailboxLocalPart(node: emailAddresses.ASTNode): string {
+  if (node.name === "cfws" || node.name === "dquote") return "";
+  if (node.name === "qcontent") return node.semantic;
+  // Keep quoted whitespace: the parser's semantic value drops trailing FWS.
+  return node.children.length
+    ? node.children.map(mailboxLocalPart).join("")
+    : node.tokens;
+}
 export function parseAddresses(raw: unknown): Json[] {
   if (typeof raw !== "string" || !raw.trim()) return [];
   const addresses = emailAddresses.parseAddressList(raw);
@@ -1266,8 +1274,14 @@ export function parseAddresses(raw: unknown): Json[] {
     item.type === "group" ? item.addresses : [item],
   );
   return mailboxes.map((item) => {
-    const email = item.address;
-    if (!/^[^\s@<>]+@[^\s@<>]+$/u.test(email))
+    const local = mailboxLocalPart(item.parts.local);
+    const email = `${local}@${item.domain}`;
+    if (
+      !/^[^\s\p{Cc}()[\]<>@,;:\\".]+(?:\.[^\s\p{Cc}()[\]<>@,;:\\".]+)*$/u.test(
+        local,
+      ) ||
+      !/^[^\s@<>\p{Cc}]+$/u.test(item.domain)
+    )
       throw new CliError(
         "incomplete_response",
         "An email address in the original message cannot be decoded safely.",

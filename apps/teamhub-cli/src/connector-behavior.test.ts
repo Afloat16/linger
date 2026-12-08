@@ -358,7 +358,7 @@ describe("reviewed Connector command boundaries", () => {
             {
               name: "Cc",
               value:
-                "Reviewers: Alice <alice@example.test>, Bob <bob@example.test>;",
+                "U.S. Reviewers: Dr. Alice <alice@example.test>, bob@example.test;",
             },
           ],
         },
@@ -370,8 +370,8 @@ describe("reviewed Connector command boundaries", () => {
       bodyText: "Body",
       to: [],
       cc: [
-        { email: "alice@example.test", name: "Alice" },
-        { email: "bob@example.test", name: "Bob" },
+        { email: "alice@example.test", name: "Dr. Alice" },
+        { email: "bob@example.test" },
       ],
     });
   });
