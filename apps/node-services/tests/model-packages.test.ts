@@ -260,7 +260,7 @@ describe("model packages", () => {
 
   it("installs concurrent requests into each requested model home", async () => {
     const models = await load();
-    const homes = [environment, { AGENT_HOME: path.join(root, "other-home") }];
+    const homes = [environment, { AGENT_HOME: path.join(home, "other-home") }];
     const names = ["@livekit/local-inference-darwin-arm64"];
     const fetch = vi.fn(async () => new Response(new Uint8Array(turn)));
     await Promise.all(
