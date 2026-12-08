@@ -11,6 +11,10 @@ stop unrelated processes, pull mutable images, or delete volumes as recovery.
 Every installation runs natively from a Linger source checkout; Docker is not
 used.
 
+Quoted credentials in process diagnostics are redacted through their closing
+quote, including escaped quotes and backslashes. Streamed lines are assembled
+before redaction so a chunk boundary cannot expose part of a credential.
+
 On Windows `windowsPrivatePath` makes a private target strictly owner-only with
 a protected DACL (`owner + SYSTEM` FullControl), rejecting UNC paths, reparse
 points/links on the target or any existing ancestor directory
