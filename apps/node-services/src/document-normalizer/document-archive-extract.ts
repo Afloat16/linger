@@ -167,8 +167,13 @@ function inspectZipEntries(source: Uint8Array): InspectedZipEntry[] {
     ) {
       throw new DocumentNormalizationError("DOCUMENT_SOURCE_INVALID");
     }
+    const rawFilename = source.subarray(
+      cursor + 46,
+      cursor + 46 + filenameLength,
+    );
+    const rawName = decoder.decode(rawFilename);
     const name = decodeZipFilename(
-      source.subarray(cursor + 46, cursor + 46 + filenameLength),
+      rawFilename,
       source.subarray(
         cursor + 46 + filenameLength,
         cursor + 46 + filenameLength + extraLength,
@@ -177,12 +182,18 @@ function inspectZipEntries(source: Uint8Array): InspectedZipEntry[] {
       decoder,
     );
     cursor = entryEnd;
+    // Raw-name Office readers must not bypass checks through Unicode metadata.
+    if (
+      isUnsafeZipPath(rawName) ||
+      isUnsafeZipPath(name) ||
+      rawName.endsWith("/") !== name.endsWith("/") ||
+      (shouldSkipArchivePath(name) && !shouldSkipArchivePath(rawName))
+    ) {
+      throw new DocumentNormalizationError("DOCUMENT_SOURCE_INVALID");
+    }
     if (name.endsWith("/")) continue;
     if (shouldSkipArchivePath(name)) continue;
     if ((flags & 0x1) !== 0) continue;
-    if (isUnsafeZipPath(name)) {
-      throw new DocumentNormalizationError("DOCUMENT_SOURCE_INVALID");
-    }
     if (compressionMethod !== 0 && compressionMethod !== 8) {
       throw new DocumentNormalizationError("DOCUMENT_SOURCE_INVALID");
     }

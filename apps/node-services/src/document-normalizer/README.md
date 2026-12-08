@@ -28,3 +28,6 @@ ZIP inspection uses a checksum-validated Info-ZIP Unicode Path field when the
 entry uses a legacy filename encoding. The effective name is checked against
 the existing path and duplicate-entry rules before extraction, so Unicode
 filenames resolve to the same entries as the ZIP reader.
+Names used by raw ZIP readers receive the same path checks. Unicode metadata
+cannot hide a raw file as a directory or an ignored system-metadata entry, so
+Office and spreadsheet preflight retain their extraction limits.

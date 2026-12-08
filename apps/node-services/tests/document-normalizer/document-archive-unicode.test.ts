@@ -3,13 +3,20 @@ import { describe, expect, it } from "vitest";
 
 import { listSafeZipFiles } from "../../src/document-normalizer/document-archive-extract.js";
 
-async function legacyZip(filename: string): Promise<Uint8Array> {
+async function legacyZip(
+  filename: string,
+  rawFilename?: string,
+  content = "A readable document",
+): Promise<Uint8Array> {
   const archive = new JSZip();
-  archive.file(filename, "A readable document", { createFolders: false });
+  archive.file(filename, content, { createFolders: false });
   return archive.generateAsync({
     type: "uint8array",
+    compression: "DEFLATE",
     encodeFileName: (name) =>
-      name.replaceAll("é", "e").replaceAll("../", "safe/"),
+      name === filename && rawFilename !== undefined
+        ? rawFilename
+        : name.replaceAll("é", "e").replaceAll("../", "safe/"),
   });
 }
 
@@ -48,4 +55,23 @@ describe("ZIP Unicode path metadata", () => {
       code: "DOCUMENT_SOURCE_INVALID",
     });
   });
+
+  it("rejects an unsafe legacy path even when its Unicode path is safe", async () => {
+    await expect(
+      listSafeZipFiles(await legacyZip("café.xml", "../outside.xml")),
+    ).rejects.toMatchObject({ code: "DOCUMENT_SOURCE_INVALID" });
+  });
+
+  it.each([
+    ["café/.DS_Store", "xl/worksheets/sheet1.xml"],
+    ["café/", "word/document.xml"],
+  ])(
+    "rejects Unicode path %s hiding a raw Office part",
+    async (name, rawName) => {
+      // The raw reader inflates this part above the compression-ratio limit.
+      await expect(
+        listSafeZipFiles(await legacyZip(name, rawName, "x".repeat(200_000))),
+      ).rejects.toMatchObject({ code: "DOCUMENT_SOURCE_INVALID" });
+    },
+  );
 });
