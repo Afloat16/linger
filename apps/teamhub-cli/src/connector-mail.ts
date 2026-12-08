@@ -1254,12 +1254,12 @@ function header(raw: Json, name: string): string | undefined {
   const h = headers.find((x) => String(x.name).toLowerCase() === name);
   return typeof h?.value === "string" ? h.value : undefined;
 }
-function mailboxLocalPart(node: emailAddresses.ASTNode): string {
+function mailboxPart(node: emailAddresses.ASTNode): string {
   if (node.name === "cfws" || node.name === "dquote") return "";
   if (node.name === "qcontent") return node.semantic;
-  // Keep quoted whitespace: the parser's semantic value drops trailing FWS.
+  // Keep significant whitespace that the parser's semantic value discards.
   return node.children.length
-    ? node.children.map(mailboxLocalPart).join("")
+    ? node.children.map(mailboxPart).join("")
     : node.tokens;
 }
 export function parseAddresses(raw: unknown): Json[] {
@@ -1273,14 +1273,16 @@ export function parseAddresses(raw: unknown): Json[] {
   const mailboxes = addresses.flatMap((item) =>
     item.type === "group" ? item.addresses : [item],
   );
+  const dotAtom =
+    /^[^\s\p{Cc}()[\]<>@,;:\\".]+(?:\.[^\s\p{Cc}()[\]<>@,;:\\".]+)*$/u;
   return mailboxes.map((item) => {
-    const local = mailboxLocalPart(item.parts.local);
-    const email = `${local}@${item.domain}`;
+    const local = mailboxPart(item.parts.local);
+    const domain = mailboxPart(item.parts.domain);
+    const email = `${local}@${domain}`;
     if (
-      !/^[^\s\p{Cc}()[\]<>@,;:\\".]+(?:\.[^\s\p{Cc}()[\]<>@,;:\\".]+)*$/u.test(
-        local,
-      ) ||
-      !/^[^\s@<>\p{Cc}]+$/u.test(item.domain)
+      !dotAtom.test(local) ||
+      (!dotAtom.test(domain) &&
+        !/^\[[^\s\p{Cc}()[\]<>@,;\\"]+\]$/u.test(domain))
     )
       throw new CliError(
         "incomplete_response",

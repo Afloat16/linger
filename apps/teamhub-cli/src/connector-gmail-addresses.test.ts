@@ -59,7 +59,7 @@ describe("Gmail recipient groups", () => {
           {
             name: "To",
             value:
-              'Dr. Alice <alice@example.test>, (reviewer) bob (note) @example.test, "carol.smith"@example.test, café@example.test, "\u7528\u6237"@example.test',
+              'Dr. Alice <alice@example.test>, (reviewer) bob (note) @example.test, "carol.smith"@example.test, café@example.test, "\u7528\u6237"@example.test, diana@example (routing).test, eric@éxample.test, frank@[127.0.0.1], grace@[IPv6:2001:db8::1]',
           },
         ],
       },
@@ -70,6 +70,10 @@ describe("Gmail recipient groups", () => {
       { email: "carol.smith@example.test" },
       { email: "café@example.test" },
       { email: "\u7528\u6237@example.test" },
+      { email: "diana@example.test" },
+      { email: "eric@éxample.test" },
+      { email: "frank@[127.0.0.1]" },
+      { email: "grace@[IPv6:2001:db8::1]" },
     ]);
   });
 
@@ -94,6 +98,25 @@ describe("Gmail recipient groups", () => {
       );
     },
   );
+
+  it.each([
+    "alice@exa\u00a0mple.test",
+    "alice@[a\\ b]",
+    "alice@[a b]",
+    "alice@[1.2.3.4,bob]",
+    "alice@[\\[]",
+    'alice@[a"b]',
+  ])("rejects an unsafe domain without rewriting it: %j", (address) => {
+    expect(() =>
+      decodeMail("gmail", {
+        id: "message_domain",
+        messageText: "Body",
+        payload: { headers: [{ name: "To", value: address }] },
+      }),
+    ).toThrow(
+      "An email address in the original message cannot be decoded safely.",
+    );
+  });
 
   it.each([
     "Team: broken, Bob <bob@example.test>;",

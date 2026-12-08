@@ -376,6 +376,51 @@ describe("reviewed Connector command boundaries", () => {
     });
   });
 
+  it.each([
+    ["reply", "alice@exa\u00a0mple.test"],
+    ["draft", "alice@[1.2.3.4,bob]"],
+  ])(
+    "rejects an unsafe original domain before Gmail %s",
+    async (action, address) => {
+      const written: Json[] = [];
+      const original = {
+        ...mail,
+        payload: {
+          ...mail.payload,
+          headers: [
+            { name: "From", value: address },
+            { name: "To", value: address },
+          ],
+        },
+      };
+      const f = await fixture("gmail", (slug, args) => {
+        if (slug === "GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID") return original;
+        if (slug === "GMAIL_GET_DRAFT")
+          return { id: "draft_one", message: original };
+        if (slug === "GMAIL_GET_PROFILE")
+          return { emailAddress: "owner@example.test" };
+        if (slug === "GMAIL_REPLY_TO_THREAD" || slug === "GMAIL_UPDATE_DRAFT") {
+          written.push(args);
+          return {
+            id: slug === "GMAIL_UPDATE_DRAFT" ? "draft_one" : "reply_one",
+            threadId: "thread_one",
+          };
+        }
+        throw new Error(slug);
+      });
+      const result = await f.run(
+        action === "reply"
+          ? ["gmail", "reply", "message_one", "--content", "Reply"]
+          : ["gmail", "draft", "--update", "draft_one", "--content", "Revised"],
+      );
+      expect(
+        result.error?.error.code,
+        JSON.stringify({ result, written }),
+      ).toBe("incomplete_response");
+      expect(written).toEqual([]);
+    },
+  );
+
   it("retains unconsumed Gmail thread messages and binds the next page to its account", async () => {
     const f = await fixture("gmail", (slug) =>
       slug === "GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID"
