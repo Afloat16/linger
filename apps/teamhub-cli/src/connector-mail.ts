@@ -1369,19 +1369,20 @@ export function decodeMail(
           /^\s*attachment(?:\s*;|\s*$)/iu.test(h.value),
       ),
     );
-    if (attachment)
-      attachments.push(
-        optionalFields({
-          attachmentId: body.attachmentId,
-          name: part.filename,
-          mimeType: part.mimeType,
-          sizeBytes: body.size,
-          isInline: headers.some(
-            (h) => String(h.name).toLowerCase() === "content-id",
-          ),
-        }),
-      );
-    else if (
+    if (attachment) {
+      if (part.filename || body.attachmentId)
+        attachments.push(
+          optionalFields({
+            attachmentId: body.attachmentId,
+            name: part.filename || undefined,
+            mimeType: part.mimeType,
+            sizeBytes: body.size,
+            isInline: headers.some(
+              (h) => String(h.name).toLowerCase() === "content-id",
+            ),
+          }),
+        );
+    } else if (
       includeBody &&
       typeof body.data === "string" &&
       ["text/plain", "text/html"].includes(String(part.mimeType))

@@ -162,7 +162,14 @@ describe("Gmail multipart bodies", () => {
           textPart("text/plain", "Outer message"),
           {
             ...textPart("text/html", "<p>Attached HTML</p>"),
+            filename: "",
             headers: [{ name: "Content-Disposition", value: "Attachment" }],
+          },
+          {
+            mimeType: "text/plain",
+            filename: "",
+            body: { attachmentId: "attachment_file", size: 12 },
+            headers: [{ name: "Content-Disposition", value: "attachment" }],
           },
         ],
       },
@@ -170,7 +177,12 @@ describe("Gmail multipart bodies", () => {
     expect(mail.bodyText).toBe("Outer message");
     expect(mail).not.toHaveProperty("bodyHtml");
     expect(mail.attachments).toEqual([
-      { mimeType: "text/html", isInline: false },
+      {
+        attachmentId: "attachment_file",
+        mimeType: "text/plain",
+        sizeBytes: 12,
+        isInline: false,
+      },
     ]);
   });
 

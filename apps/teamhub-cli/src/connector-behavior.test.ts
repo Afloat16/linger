@@ -683,6 +683,82 @@ describe("mail attachment downloads", () => {
     ).toBe("one");
     expect(result.result.files[0].sha256).toMatch(/^[a-f0-9]{64}$/);
   });
+  it.each(["text/html", "message/rfc822"])(
+    "downloads selectable files beside an ID-less %s attachment",
+    async (mimeType) => {
+      const file = part("file", "report.pdf");
+      const attached = {
+        mimeType,
+        filename: "",
+        headers: [{ name: "Content-Disposition", value: "attachment" }],
+        ...(mimeType === "message/rfc822"
+          ? {
+              body: { size: 0 },
+              parts: [
+                {
+                  mimeType: "text/plain",
+                  body: {
+                    data: Buffer.from("Attached body").toString("base64url"),
+                  },
+                },
+                file,
+              ],
+            }
+          : {
+              body: {
+                data: Buffer.from("<p>Attached HTML</p>").toString("base64url"),
+              },
+            }),
+      };
+      const f = await fixture(
+        "gmail",
+        (slug) => {
+          if (slug === "GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID")
+            return {
+              ...mail,
+              payload: {
+                mimeType: "multipart/mixed",
+                parts: [
+                  mail.payload,
+                  attached,
+                  ...(mimeType === "message/rfc822" ? [] : [file]),
+                ],
+              },
+            };
+          if (slug === "GMAIL_GET_ATTACHMENT")
+            return { file: { s3url: "https://fixture.s3.amazonaws.com/file" } };
+          throw new Error(slug);
+        },
+        { "https://fixture.s3.amazonaws.com/file": Buffer.from([0, 1, 255]) },
+      );
+      const selections = [
+        ["--attachment-id", "file"],
+        ["--attachment", "report.pdf"],
+        ["--all"],
+      ];
+      for (const [index, selection] of selections.entries()) {
+        const directory = `download-${index}`;
+        await mkdir(path.join(f.cwd, directory));
+        const output =
+          selection[0] === "--all" ? directory : `${directory}/report.pdf`;
+        const result = await f.run([
+          "gmail",
+          "download",
+          "message_one",
+          ...selection,
+          "--output",
+          output,
+        ]);
+        expect(result.code, JSON.stringify(result.error)).toBe(0);
+        expect(result.result.files).toMatchObject([
+          { attachmentId: "file", name: "report.pdf" },
+        ]);
+        expect(
+          await readFile(path.join(f.cwd, directory, "report.pdf")),
+        ).toEqual(Buffer.from([0, 1, 255]));
+      }
+    },
+  );
   it("rejects unsafe batch filenames before downloading any attachment", async () => {
     const f = await fixture("gmail", (slug) => {
       if (slug === "GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID")
