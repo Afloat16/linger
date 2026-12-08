@@ -312,7 +312,11 @@ export async function bundleDocumentImages<T extends DocumentFileSnapshot>(
       if (!uri) {
         uri = read(safePath).then(
           (image) =>
-            `data:${imageType(image.content)};base64,${Buffer.from(image.content).toString("base64")}`,
+            `data:${imageType(image.content)};base64,${Buffer.from(
+              image.content.buffer,
+              image.content.byteOffset,
+              image.content.byteLength,
+            ).toString("base64")}`,
         );
         locals.set(safePath, uri);
       }
