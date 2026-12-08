@@ -124,7 +124,11 @@ function removeImageDefinitions(tree: Tree): void {
   }
 }
 function imageType(bytes: Uint8Array): string {
-  const b = Buffer.from(bytes);
+  const b = Buffer.from(
+    bytes.buffer,
+    bytes.byteOffset,
+    Math.min(bytes.byteLength, 12),
+  );
   if (b.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])))
     return "image/png";
   if (b[0] === 255 && b[1] === 216 && b[2] === 255) return "image/jpeg";
