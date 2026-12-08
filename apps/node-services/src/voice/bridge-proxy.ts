@@ -56,9 +56,10 @@ export function proxyVoiceBridge(options: {
         perMessageDeflate: false,
       },
     );
-    let opened = false;
+    let settled = false;
     const pending = {
       terminate() {
+        settled = true;
         socket.destroy();
         upstream.terminate();
       },
@@ -68,6 +69,7 @@ export function proxyVoiceBridge(options: {
       socket.off("end", pending.terminate);
       socket.off("close", pending.terminate);
       socket.off("error", pending.terminate);
+      upstream.off("close", clearPending);
     };
     options.sockets.add(pending);
     socket.once("end", pending.terminate);
@@ -75,22 +77,28 @@ export function proxyVoiceBridge(options: {
     socket.once("error", pending.terminate);
     upstream.once("close", clearPending);
     upstream.once("unexpected-response", (_request, response) => {
+      if (settled) {
+        response.resume();
+        return;
+      }
+      settled = true;
       const status = response.statusCode ?? 502;
       response.resume();
       upstream.terminate();
       reject(socket, status === 400 ? 400 : 502, "Bad Gateway");
     });
     upstream.once("error", (error) => {
-      if (opened) return;
+      if (settled) return;
+      settled = true;
       options.logger.log("warn", "voice.bridge_unreachable", { error });
       reject(socket, 502, "Bad Gateway");
     });
     upstream.once("open", () => {
-      opened = true;
-      if (socket.destroyed) {
+      if (settled || socket.destroyed || socket.writableEnded) {
         pending.terminate();
         return;
       }
+      settled = true;
       server.handleUpgrade(request, socket, head, (downstream) => {
         clearPending();
         relay(downstream, upstream, options.sockets);
@@ -135,7 +143,8 @@ function sendableCode(code: number) {
 }
 
 function reject(socket: Duplex, status: number, reason: string, extra = "") {
-  if (socket.destroyed) return;
+  if (socket.destroyed || socket.writableEnded) return;
+  socket.once("error", () => socket.destroy());
   socket.end(
     `HTTP/1.1 ${status} ${reason}\r\nConnection: close\r\nContent-Length: 0\r\n${extra}\r\n`,
   );
