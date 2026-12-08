@@ -43,6 +43,16 @@ describe("SVG text extraction", () => {
     ).resolves.toBe("# chart.svg\n\nHello world!\n");
   });
 
+  it("keeps nested accessibility text separate from visible labels", async () => {
+    await expect(
+      convert(
+        '<svg xmlns="http://www.w3.org/2000/svg"><text><title>Tip</title>Label<tspan><desc>Details</desc>!</tspan></text><text><title>Other tip</title>Next</text></svg>',
+      ),
+    ).resolves.toBe(
+      "# chart.svg\n\nTip\n\nOther tip\n\nDetails\n\nLabel!\n\nNext\n",
+    );
+  });
+
   it.each(['dy="20"', 'y="20"'])(
     "keeps a word boundary for vertically positioned spans: %s",
     async (position) => {
