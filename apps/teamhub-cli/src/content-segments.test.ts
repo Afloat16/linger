@@ -66,6 +66,12 @@ describe("ordinary body Actor references", () => {
     "[website](https://example.test/[@Alice](user:actor_alice))",
     '[id]: https://example.test "[@Alice](user:actor_alice)"\n\n[id]',
     '[id]: https://example.test "[@Alice](user:bad/id)"\n\n[id]',
+    '[profile](user:profile "[@Alice](user:actor_alice)")',
+    '[profile](agent:profile "[@Alice](user:bad/id)")',
+    "<user:prefix/[@Alice](user:actor_alice)>",
+    '[@Alice](user:actor_alice\n"[@Bob](user:actor_bob)")',
+    "[@foo <https://example.test](user:actor_alice)>",
+    "[@foo `](user:actor_alice)`",
 
     "@Alice",
   ])(
@@ -76,6 +82,16 @@ describe("ordinary body Actor references", () => {
       ]);
     },
   );
+  it("keeps an entire Actor link with formatting in its label", () => {
+    expect(parseActorReferences("[@`Alice`](user:actor_alice)")).toEqual([
+      {
+        type: "reference",
+        target: "actor_alice",
+        target_type: "user",
+        content: "`Alice`",
+      },
+    ]);
+  });
   it.each([
     "[@Alice](user:)",
     "[@Alice](agent:bad/id)",
