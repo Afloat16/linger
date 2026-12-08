@@ -1353,16 +1353,23 @@ export function decodeMail(
   if (draft) result.bcc = parseAddresses(header(raw, "bcc"));
   const attachments: Json[] = [];
   type MailBody = Partial<Record<"bodyText" | "bodyHtml", string>>;
-  const visit = (part: Json): MailBody => {
+  const visit = (part: Json, includeBody = true): MailBody => {
     const contents: MailBody = {};
     const body =
       part.body && typeof part.body === "object" ? (part.body as Json) : {};
     const headers = Array.isArray(part.headers) ? (part.headers as Json[]) : [];
-    if (
+    const attachment = Boolean(
       part.filename ||
       (body.attachmentId &&
-        !["text/plain", "text/html"].includes(String(part.mimeType)))
-    )
+        !["text/plain", "text/html"].includes(String(part.mimeType))) ||
+      headers.some(
+        (h) =>
+          String(h.name).toLowerCase() === "content-disposition" &&
+          typeof h.value === "string" &&
+          /^\s*attachment(?:\s*;|\s*$)/iu.test(h.value),
+      ),
+    );
+    if (attachment)
       attachments.push(
         optionalFields({
           attachmentId: body.attachmentId,
@@ -1375,6 +1382,7 @@ export function decodeMail(
         }),
       );
     else if (
+      includeBody &&
       typeof body.data === "string" &&
       ["text/plain", "text/html"].includes(String(part.mimeType))
     ) {
@@ -1385,15 +1393,16 @@ export function decodeMail(
         decoded;
     }
     if (Array.isArray(part.parts)) {
-      const mixed = String(part.mimeType).toLowerCase() === "multipart/mixed";
+      const alternative =
+        String(part.mimeType).toLowerCase() === "multipart/alternative";
       for (const child of part.parts) {
-        const nested = visit(record(child));
+        const nested = visit(record(child), includeBody && !attachment);
         for (const field of ["bodyText", "bodyHtml"] as const) {
           const fragment = nested[field];
           if (fragment === undefined) continue;
-          // Mixed parts are sequential; alternatives replace the same format.
+          // Only alternatives replace a body format; other parts are sequential.
           contents[field] =
-            mixed && contents[field] !== undefined
+            !alternative && contents[field] !== undefined
               ? `${contents[field]}\n\n${fragment}`
               : fragment;
         }
