@@ -369,9 +369,24 @@ export async function downloadVerified(
           }
         }
         const outcome = await attempt(url, slowLimit);
+        options.signal.throwIfAborted();
         result = outcome.status;
         served = url;
-        if (outcome.status === "done") break rounds;
+        if (outcome.status === "done") {
+          if (hash.copy().digest("hex") === options.digest) break rounds;
+          failure = "checksum mismatch";
+          // A complete but untrusted transfer cannot be a Range prefix for
+          // the next mirror. Reopen instead of truncating an append handle,
+          // as on the ignored-Range path above (including on Windows).
+          completed = 0;
+          size = undefined;
+          hash = createHash(options.algorithm);
+          await handle.close();
+          await rm(partial, { force: true });
+          handle = await open(partial, "ax", 0o600);
+          outcome.status = "next";
+          result = "next";
+        }
         const nextUrl = active[index + 1];
         if (outcome.status === "next") {
           if (nextUrl) {

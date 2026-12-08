@@ -649,6 +649,9 @@ signal, so cancellation stops local reads before another request starts and
 leaves the partial file intact for the next attempt.
 If that saved file already matches the trusted checksum, publish it without
 another network request; the usual cancellation and atomic-rename checks still apply.
+When a completed transfer has the wrong checksum, discard its partial bytes and
+try the next mirror from byte zero. A mismatching host leaves the rotation;
+only a transfer matching the trusted digest can be published.
 
 Move a freshly downloaded or unpacked file or folder into place with
 `renameRetrying` from `fs-retry.ts`: on Windows antivirus and indexing hold
