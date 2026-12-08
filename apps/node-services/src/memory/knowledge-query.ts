@@ -224,25 +224,25 @@ export async function queryPersonalKnowledge(
   const more =
     page < MAX_PAGE &&
     (remaining.items.length > result.shown.items ||
-      remaining.summaries.length > result.shown.summaries);
+      remaining.summaries.length > result.shown.summaries ||
+      (result.shown.facts > 0 && remainingFacts.length > result.shown.facts));
   const shown = [...result.body.items, ...result.body.summaries];
+  const hasEvidence = shown.length > 0 || remainingFacts.length > 0;
   const dates = shown
     .map(({ timeHint }) => Date.parse(timeHint ?? ""))
     .filter(Number.isFinite);
   const gaps = [
     ...(unavailable ? [{ code: "raw_chunk_search_unavailable" }] : []),
     ...(limited ? [{ code: "source_search_limited" }] : []),
-    ...(!shown.length && !unavailable
-      ? [{ code: "no_relevant_evidence" }]
-      : []),
-    ...(shown.length && (result.trimmed || more)
+    ...(!hasEvidence && !unavailable ? [{ code: "no_relevant_evidence" }] : []),
+    ...(hasEvidence && (result.trimmed || more)
       ? [{ code: "results_trimmed" }]
       : []),
   ];
   return {
     schemaVersion: 2,
     // Entries with any gap are partial, so status and gaps never disagree.
-    status: !shown.length
+    status: !hasEvidence
       ? unavailable
         ? "partial"
         : "empty"

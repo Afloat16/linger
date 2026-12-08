@@ -328,8 +328,10 @@ over gives more entries content, items first. A `scope` search gives its one lis
 
 - When entries, content or facts were left out, or more entries exist, the result carries the gap
   `results_trimmed`; `nextPage` names the page that continues the same search, laid out again from the
-  first page so it starts exactly after the last shown entry. Status follows the gaps: entries with no gap are
-  `grounded`, entries with any gap (this one included) are `partial`, and no entries is `empty`. `grounded`
+  first page so it starts exactly after the last shown entry or fact. Facts continue even after both Raw
+  lists finish. A fact that cannot fit the budget reports `results_trimmed` without repeating an empty page.
+  Status follows the gaps: entries or facts with no gap are `grounded`, evidence with any gap (this one
+  included) is `partial`, and no evidence is `empty`. `grounded`
   still means only that the search matched, not that the evidence answers the question.
 
 Raw query candidates, MCP read input and output, and Memory HTTP reads use one Evidence ID protocol: `raw_` followed
