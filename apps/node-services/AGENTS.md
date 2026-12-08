@@ -99,6 +99,10 @@ line breaks into its opening line.
   plain text. Shared guards and hashing (`isRecord`, `isNodeError`, `sleep`,
   `sha256Hex`) come from `@linger/service-kit`; do not redefine them.
 
+Voice Bridge connection tracking includes pending worker handshakes. A phone
+disconnect or role shutdown closes that pending pair before it can become an
+active relay.
+
 ## Document normalization
 
 MIME document normalization prefers extractable HTML, then the recorded

@@ -57,6 +57,23 @@ export function proxyVoiceBridge(options: {
       },
     );
     let opened = false;
+    const pending = {
+      terminate() {
+        socket.destroy();
+        upstream.terminate();
+      },
+    };
+    const clearPending = () => {
+      options.sockets.delete(pending);
+      socket.off("end", pending.terminate);
+      socket.off("close", pending.terminate);
+      socket.off("error", pending.terminate);
+    };
+    options.sockets.add(pending);
+    socket.once("end", pending.terminate);
+    socket.once("close", pending.terminate);
+    socket.once("error", pending.terminate);
+    upstream.once("close", clearPending);
     upstream.once("unexpected-response", (_request, response) => {
       const status = response.statusCode ?? 502;
       response.resume();
@@ -71,12 +88,13 @@ export function proxyVoiceBridge(options: {
     upstream.once("open", () => {
       opened = true;
       if (socket.destroyed) {
-        upstream.close(1001, "phone left");
+        pending.terminate();
         return;
       }
-      server.handleUpgrade(request, socket, head, (downstream) =>
-        relay(downstream, upstream, options.sockets),
-      );
+      server.handleUpgrade(request, socket, head, (downstream) => {
+        clearPending();
+        relay(downstream, upstream, options.sockets);
+      });
     });
   };
 }
