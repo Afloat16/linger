@@ -1,6 +1,7 @@
 import { sliceConnectorPage } from "./connector-pages.js";
 import path from "node:path";
 import { lstat } from "node:fs/promises";
+import emailAddresses from "email-addresses";
 import {
   assertNewOutput,
   connectorTransferURL,
@@ -1254,10 +1255,18 @@ function header(raw: Json, name: string): string | undefined {
   return typeof h?.value === "string" ? h.value : undefined;
 }
 export function parseAddresses(raw: unknown): Json[] {
-  if (typeof raw !== "string") return [];
-  return (raw.match(/(?:[^,"]|"[^"]*")+/gu) ?? []).map((item) => {
-    const match = /^(.*?)<([^<>]+)>\s*$/u.exec(item.trim());
-    const email = (match?.[2] ?? item).trim();
+  if (typeof raw !== "string" || !raw.trim()) return [];
+  const addresses = emailAddresses.parseAddressList(raw);
+  if (!addresses)
+    throw new CliError(
+      "incomplete_response",
+      "An email address in the original message cannot be decoded safely.",
+    );
+  const mailboxes = addresses.flatMap((item) =>
+    item.type === "group" ? item.addresses : [item],
+  );
+  return mailboxes.map((item) => {
+    const email = item.address;
     if (!/^[^\s@<>]+@[^\s@<>]+$/u.test(email))
       throw new CliError(
         "incomplete_response",
@@ -1265,7 +1274,7 @@ export function parseAddresses(raw: unknown): Json[] {
       );
     return optionalFields({
       email,
-      name: match?.[1]?.trim().replace(/^"|"$/gu, "") || undefined,
+      name: item.name || undefined,
     });
   });
 }

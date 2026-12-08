@@ -344,6 +344,38 @@ describe("reviewed Connector command boundaries", () => {
     expect((await f.run(command)).code).toBe(0);
     expect(f.calls.filter((x) => x.url.endsWith("/execute"))).toHaveLength(1);
   });
+  it("reads Gmail recipient groups through the full message command", async () => {
+    const f = await fixture("gmail", (slug, args) => {
+      expect(slug).toBe("GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID");
+      expect(args).toMatchObject({ message_id: "message_one", format: "full" });
+      return {
+        ...mail,
+        payload: {
+          ...mail.payload,
+          headers: [
+            ...mail.payload.headers,
+            { name: "To", value: "Undisclosed recipients:;" },
+            {
+              name: "Cc",
+              value:
+                "Reviewers: Alice <alice@example.test>, Bob <bob@example.test>;",
+            },
+          ],
+        },
+      };
+    });
+    const read = await f.run(["gmail", "read", "message_one"]);
+    expect(read.code).toBe(0);
+    expect(read.result.mail).toMatchObject({
+      bodyText: "Body",
+      to: [],
+      cc: [
+        { email: "alice@example.test", name: "Alice" },
+        { email: "bob@example.test", name: "Bob" },
+      ],
+    });
+  });
+
   it("retains unconsumed Gmail thread messages and binds the next page to its account", async () => {
     const f = await fixture("gmail", (slug) =>
       slug === "GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID"
