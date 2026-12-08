@@ -41,6 +41,7 @@ export async function teamHubData<T>(call: Promise<{ data?: T }>): Promise<T> {
 const DEFAULT_UPGRADE_MAX_RETRIES = 3;
 const DEFAULT_UPGRADE_RETRY_AFTER_SECONDS = 5;
 const MAX_UPGRADE_RETRY_AFTER_SECONDS = 10;
+const REQUEST_TIMEOUT_MS = 180_000;
 
 function parseRetryAfterSeconds(header: string | null): number | undefined {
   if (!header) return undefined;
@@ -122,7 +123,7 @@ export function createTeamHubClient(
           ...options,
           headers,
           redirect: "error",
-          signal: options.signal ?? AbortSignal.timeout(180_000),
+          signal: options.signal ?? AbortSignal.timeout(REQUEST_TIMEOUT_MS),
         });
       } catch {
         timing?.record("http", timing.now() - started, {
@@ -251,6 +252,10 @@ export function createTeamHubClient(
       const response = await request(url.pathname + url.search, {
         method: call.method,
         headers: call.headers,
+        signal: AbortSignal.any([
+          call.signal,
+          AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        ]),
         ...(call.body ? { body: await call.text() } : {}),
       });
       if (response.status === 204 || call.headers.get("x-teamhub-operation-id"))
