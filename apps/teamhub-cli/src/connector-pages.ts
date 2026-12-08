@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { constants } from "node:fs";
-import { mkdir, lstat, open } from "node:fs/promises";
+import { mkdir, lstat, open, rm } from "node:fs/promises";
 import path from "node:path";
 import { readExactHostFile } from "./files/host-file-reader.js";
 import {
@@ -109,9 +109,10 @@ export async function sliceConnectorPage(
       );
     page = createHash("sha256").update(bytes).digest("hex");
     if (rows.length > limit) {
+      const filename = path.join(dir, page + ".json");
       try {
         const file = await open(
-          path.join(dir, page + ".json"),
+          filename,
           constants.O_CREAT |
             constants.O_EXCL |
             constants.O_WRONLY |
@@ -119,10 +120,17 @@ export async function sliceConnectorPage(
           0o600,
         );
         try {
-          await file.writeFile(bytes);
-          await file.sync();
-        } finally {
-          await file.close();
+          try {
+            await file.writeFile(bytes);
+            await file.sync();
+          } finally {
+            await file.close();
+          }
+        } catch (error) {
+          // Only this invocation created the file. Do not leave a failed
+          // snapshot that a later retry would mistake for a completed page.
+          await rm(filename, { force: true });
+          throw error;
         }
         await syncHostDirectory(dir);
       } catch (e) {
