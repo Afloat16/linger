@@ -35,53 +35,130 @@ async function fixture() {
   };
 }
 
-it("restarts on a healthy mirror after a completed transfer fails integrity", async () => {
+it.each([false, true])(
+  "restarts on a healthy mirror after a full transfer fails integrity (saved prefix: %s)",
+  async (savedPrefix) => {
+    const { root, options } = await fixture();
+    if (savedPrefix) await writeFile(`${options.output}.part`, "bad");
+    const requests: { host: string; range: string | null }[] = [];
+    const events: DownloadDiagnosticEvent[] = [];
+    const served = await downloadVerified(
+      { ...options, onDiagnostic: (event) => events.push(event) },
+      async (url, init) => {
+        const host = new URL(requestUrlText(url)).host;
+        requests.push({ host, range: new Headers(init?.headers).get("range") });
+        return new Response(
+          host === "primary.example" ? "damaged release archive" : trusted,
+        );
+      },
+      timing,
+    );
+    expect(served).toBe(options.mirrors[0]);
+    expect(requests).toEqual([
+      { host: "primary.example", range: savedPrefix ? "bytes=3-" : null },
+      { host: "mirror.example", range: null },
+    ]);
+    expect(await readFile(options.output)).toEqual(trusted);
+    expect(await readdir(root)).toEqual(["release.tgz"]);
+    expect(events).toEqual([
+      expect.objectContaining({
+        kind: "host_switch",
+        reason: "checksum mismatch",
+        completed: 0,
+      }),
+    ]);
+  },
+);
+
+it.each([206, 416])(
+  "retries the same healthy host from zero after a damaged saved partial (%s)",
+  async (status) => {
+    const { options } = await fixture();
+    const prefixLength = status === 206 ? 5 : trusted.length;
+    await writeFile(`${options.output}.part`, Buffer.alloc(prefixLength, 120));
+    const requests: { host: string; range: string | null }[] = [];
+    const events: DownloadDiagnosticEvent[] = [];
+    const served = await downloadVerified(
+      { ...options, mirrors: [], onDiagnostic: (event) => events.push(event) },
+      async (url, init) => {
+        const range = new Headers(init?.headers).get("range");
+        requests.push({ host: new URL(requestUrlText(url)).host, range });
+        if (!range) return new Response(trusted);
+        return status === 416
+          ? new Response(null, { status })
+          : new Response(trusted.subarray(prefixLength), {
+              status,
+              headers: {
+                "content-range": `bytes ${prefixLength}-${trusted.length - 1}/${trusted.length}`,
+              },
+            });
+      },
+      timing,
+    );
+    expect(served).toBe(options.url);
+    expect(requests).toEqual([
+      { host: "primary.example", range: `bytes=${prefixLength}-` },
+      { host: "primary.example", range: null },
+    ]);
+    expect(events).toEqual([]);
+    expect(await readFile(options.output)).toEqual(trusted);
+  },
+);
+
+it("retries a healthy mirror from zero after resuming a corrupt interrupted prefix", async () => {
   const { root, options } = await fixture();
+  const prefix = Buffer.from("wrong");
   const requests: { host: string; range: string | null }[] = [];
   const events: DownloadDiagnosticEvent[] = [];
   const served = await downloadVerified(
     { ...options, onDiagnostic: (event) => events.push(event) },
     async (url, init) => {
       const host = new URL(requestUrlText(url)).host;
-      requests.push({ host, range: new Headers(init?.headers).get("range") });
-      return new Response(
-        host === "primary.example" ? "damaged release archive" : trusted,
-      );
+      const range = new Headers(init?.headers).get("range");
+      requests.push({ host, range });
+      if (host === "primary.example") {
+        let sent = false;
+        return new Response(
+          new ReadableStream<Uint8Array>(
+            {
+              pull(controller) {
+                if (sent) controller.error(new Error("connection interrupted"));
+                else {
+                  sent = true;
+                  controller.enqueue(prefix);
+                }
+              },
+            },
+            { highWaterMark: 0 },
+          ),
+        );
+      }
+      if (!range) return new Response(trusted);
+      return new Response(trusted.subarray(prefix.length), {
+        status: 206,
+        headers: {
+          "content-range": `bytes ${prefix.length}-${trusted.length - 1}/${trusted.length}`,
+        },
+      });
     },
     timing,
   );
   expect(served).toBe(options.mirrors[0]);
   expect(requests).toEqual([
     { host: "primary.example", range: null },
+    { host: "mirror.example", range: `bytes=${prefix.length}-` },
     { host: "mirror.example", range: null },
   ]);
-  expect(await readFile(options.output)).toEqual(trusted);
-  expect(await readdir(root)).toEqual(["release.tgz"]);
   expect(events).toEqual([
     expect.objectContaining({
       kind: "host_switch",
-      reason: "checksum mismatch",
-      completed: 0,
+      fromHost: "primary.example",
+      toHost: "mirror.example",
+      reason: "interrupted",
     }),
   ]);
-});
-
-it("discards a damaged saved partial before trying the next mirror", async () => {
-  const { options } = await fixture();
-  await writeFile(`${options.output}.part`, Buffer.alloc(trusted.length, 120));
-  const ranges: (string | null)[] = [];
-  await downloadVerified(
-    options,
-    async (_url, init) => {
-      ranges.push(new Headers(init?.headers).get("range"));
-      return ranges.length === 1
-        ? new Response(null, { status: 416 })
-        : new Response(trusted);
-    },
-    timing,
-  );
-  expect(ranges).toEqual([`bytes=${trusted.length}-`, null]);
   expect(await readFile(options.output)).toEqual(trusted);
+  expect(await readdir(root)).toEqual(["release.tgz"]);
 });
 
 it("leaves no unverified partial when every mirror serves bad bytes", async () => {
