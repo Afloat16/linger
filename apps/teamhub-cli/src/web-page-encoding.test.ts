@@ -13,6 +13,7 @@ describe("direct web page encodings", () => {
     '<meta name="description" content="charset=windows-1252">',
     '<!-- <meta charset="windows-1252"> -->',
     "<script>const example = '<meta charset=\"windows-1252\">';</script>",
+    '<meta http-equiv="x content-type" content="text/html; charset=windows-1252">',
   ])("ignores encoding text outside an encoding declaration", async (head) => {
     const page = await read(
       Buffer.from(`${head}<main>Café</main>`),
@@ -36,6 +37,30 @@ describe("direct web page encodings", () => {
   ])("honors a real HTML encoding declaration", async (head) => {
     const bytes = Buffer.from(`${head}<main>Café</main>`, "latin1");
     expect((await read(bytes, "text/html")).markdown).toBe("Café");
+  });
+
+  it.each([
+    "text/html; charset='windows-1252'",
+    "text/html; charset = windows-1252",
+    "charset=windows-1252",
+  ])("accepts legacy HTML meta content syntax: %s", async (content) => {
+    const bytes = Buffer.from(
+      `<meta http-equiv="Content-Type" content="${content}"><main>Café</main>`,
+      "latin1",
+    );
+    expect((await read(bytes, "text/html")).markdown).toBe("Café");
+  });
+
+  it.each([
+    '<meta charset="utf-16">',
+    '<meta charset="utf-16le">',
+    '<meta charset="utf-16be">',
+    '<meta charset="ucs-2">',
+    '<meta charset="unicode">',
+    '<meta http-equiv="Content-Type" content="text/html; charset=utf-16be">',
+  ])("uses UTF-8 for a UTF-16 label declared in HTML: %s", async (head) => {
+    const bytes = Buffer.from(`${head}<main>Hello Café</main>`);
+    expect((await read(bytes, "text/html")).markdown).toBe("Hello Café");
   });
 
   it.each([

@@ -198,21 +198,40 @@ function decode(bytes: Buffer, contentType: string, sniff: boolean): string {
       const pragma = properties.httpEquiv;
       const contentTypePragma =
         Array.isArray(pragma) &&
-        pragma.some(
-          (value) =>
-            typeof value === "string" && value.toLowerCase() === "content-type",
-        );
+        pragma.length === 1 &&
+        typeof pragma[0] === "string" &&
+        pragma[0].toLowerCase() === "content-type";
       const label =
         typeof properties.charSet === "string"
           ? properties.charSet
           : contentTypePragma && typeof properties.content === "string"
-            ? declaredCharset(properties.content)
+            ? metaCharset(properties.content)
             : undefined;
       selected = charsetDecoder(label);
-      if (selected) break;
+      if (selected) {
+        if (
+          selected.encoding === "utf-16le" ||
+          selected.encoding === "utf-16be"
+        )
+          selected = new TextDecoder("utf-8");
+        break;
+      }
     }
   }
   return (selected ?? new TextDecoder("utf-8")).decode(bytes);
+}
+
+// HTML meta content has legacy quoting rules distinct from HTTP MIME parameters.
+function metaCharset(content: string): string | undefined {
+  const prefix = /charset[\t\n\f\r ]*=[\t\n\f\r ]*/i.exec(content);
+  if (!prefix) return undefined;
+  const value = content.slice(prefix.index + prefix[0].length);
+  const quote = value[0];
+  if (quote === '"' || quote === "'") {
+    const end = value.indexOf(quote, 1);
+    return end === -1 ? undefined : value.slice(1, end);
+  }
+  return /^[^\t\n\f\r ;]+/u.exec(value)?.[0];
 }
 
 function declaredCharset(contentType: string): string | undefined {
