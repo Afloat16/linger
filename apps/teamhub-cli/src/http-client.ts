@@ -92,6 +92,12 @@ export function createTeamHubClient(
       /%2e|%2f|%5c/iu.test(requestPath)
     )
       throw new CliError("invalid_input", "Invalid TeamHub API endpoint.");
+    const signal = options.signal
+      ? AbortSignal.any([
+          options.signal,
+          AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        ])
+      : AbortSignal.timeout(REQUEST_TIMEOUT_MS);
     const headers = new Headers(options.headers);
     headers.set("authorization", `Bearer ${config.token}`);
     if (config.identity) {
@@ -123,7 +129,7 @@ export function createTeamHubClient(
           ...options,
           headers,
           redirect: "error",
-          signal: options.signal ?? AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+          signal,
         });
       } catch {
         timing?.record("http", timing.now() - started, {
@@ -176,7 +182,7 @@ export function createTeamHubClient(
           normalizedCode === "service_upgrading" &&
           repeatable &&
           attempt < maxUpgradeRetries &&
-          !options.signal?.aborted
+          !signal.aborted
         ) {
           const waitSeconds = Math.min(
             Math.max(
@@ -186,7 +192,7 @@ export function createTeamHubClient(
             MAX_UPGRADE_RETRY_AFTER_SECONDS,
           );
           try {
-            await sleep(waitSeconds * 1000, options.signal ?? undefined);
+            await sleep(waitSeconds * 1000, signal);
             continue;
           } catch {
             // Aborted while waiting for upgrade; fall through and throw explicit
@@ -252,10 +258,7 @@ export function createTeamHubClient(
       const response = await request(url.pathname + url.search, {
         method: call.method,
         headers: call.headers,
-        signal: AbortSignal.any([
-          call.signal,
-          AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-        ]),
+        signal: call.signal,
         ...(call.body ? { body: await call.text() } : {}),
       });
       if (response.status === 204 || call.headers.get("x-teamhub-operation-id"))
