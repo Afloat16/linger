@@ -1,0 +1,132 @@
+{
+  "source": "d5cc1fe70899cebae063b29662f02fa9582430f1",
+  "parent": "9374baad21b1aed7f6d61a455f25017e735c8e27",
+  "generator": {
+    "path": "generate-pdf-boundaries.py",
+    "sha256": "7ad19098cfc7690b5e75d01cfb1617882a91e041674a8d420f206f19bad4c06d",
+    "runtime": "Python 3.12.16",
+    "reportlab": "4.4.9",
+    "invariant": true,
+    "pageCompression": false,
+    "pageSize": [
+      612,
+      792
+    ],
+    "streamFilters": [
+      "ASCII85Decode"
+    ],
+    "fonts": [
+      "ReportLab Helvetica/Helvetica-Bold",
+      "ReportLab vertical CID HeiseiMin-W3/HeiseiKakuGo-W5",
+      "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+      "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+    ],
+    "embeddedFontSha256": {
+      "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf": "57f73e11f51999432bf7ab22ce55b6f945d5eca1bf824404cfa9ec2e3718c84e",
+      "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf": "a4c5bc453ca281d90ea079e596da7ae0dfeb5777497c29ec254e76d97ff6f890"
+    }
+  },
+  "pdf": {
+    "sha256": "6250625e50876ddcf3c89c8b48df191757dbd99859fa534ed07b531cf12a6504",
+    "bytes": 115557,
+    "pages": 16,
+    "gitBlob": "fc1ef2d0c0986cb32b90839b2b0ba5abbf8ab671"
+  },
+  "change": {
+    "superscript_page9_rise_points": {
+      "before": 20,
+      "after": 5
+    },
+    "production": "Move the existing greater-than-max-height boundary before the horizontal edge-touching exemption; no threshold changes.",
+    "retained_pages": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      10,
+      11
+    ]
+  },
+  "local_geometry_probe": {
+    "pdfjs": "6.2.108",
+    "node": "24.22.3",
+    "kind": "Real PDF.js TextItems and exact copied before/after separator functions, not a full normalizer test.",
+    "probe_source_sha256": "bee0f82a5625b6206f9bdaa7274a562c0dd319f7355945fe617f4e2fd82587c4",
+    "before_separator_source_sha256": "d215cb34927d6a3e0c51a579b9c7de3fd8b36078718b48c89b6020d25de915ea",
+    "after_separator_source_sha256": "d9e7fb914b7c2c9e90ec1fcbf76468f998336d6e702c2215aa1d6b231e7061af",
+    "new_pages_before_mismatch": 5,
+    "existing_pages_matching": 11
+  },
+  "expected_pages": [
+    {
+      "page": 1,
+      "text": "Header line\nBody line"
+    },
+    {
+      "page": 2,
+      "text": "LeftBox RightBox"
+    },
+    {
+      "page": 3,
+      "text": "See diagram\nFigure label"
+    },
+    {
+      "page": 4,
+      "text": "$1,250.00 Total"
+    },
+    {
+      "page": 5,
+      "text": "Title\nBody text"
+    },
+    {
+      "page": 6,
+      "text": "OpenAI"
+    },
+    {
+      "page": 7,
+      "text": "AV"
+    },
+    {
+      "page": 8,
+      "text": "Rotated words\nNext line"
+    },
+    {
+      "page": 9,
+      "text": "m2X"
+    },
+    {
+      "page": 10,
+      "text": "ABCD"
+    },
+    {
+      "page": 11,
+      "text": "\u05d0\u05d1"
+    },
+    {
+      "page": 12,
+      "text": "Note:\nIndented body line"
+    },
+    {
+      "page": 13,
+      "text": "Note:\nConfidential footer"
+    },
+    {
+      "page": 14,
+      "text": "$100.00\nSubtotal"
+    },
+    {
+      "page": 15,
+      "text": "Note:\nFigure caption"
+    },
+    {
+      "page": 16,
+      "text": "Note:\nPage body"
+    }
+  ],
+  "viewer": "Actual pages 9 and 12\u201316 rendered with PyMuPDF and inspected locally; images retained beside the local evidence.",
+  "hosted_proof": "Runs the unmodified normalizeDocumentContent path via the existing Vitest file with the same candidate test and PDF on both exact source revisions; expected 5 assertions fail and 12 controls pass on 9374, all 17 pass on d5cc."
+}

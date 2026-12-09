@@ -1,0 +1,19 @@
+[
+  "apps/computer/local-daemon/internal/linger/localtools/cua_windows_apps.go:1567:6: func normalizeWindowsWindowStateResult is unused (unused)",
+  "apps/computer/local-daemon/internal/linger/localtools/cua_windows_apps.go:1830:3: error is not nil (line 1828) but it returns nil (nilerr)",
+  "apps/computer/local-daemon/internal/linger/localtools/cua_windows_apps.go:1841:3: error is not nil (line 1840) but it returns nil (nilerr)",
+  "apps/computer/local-daemon/internal/linger/localtools/cua_windows_apps.go:1846:4: error is not nil (line 1844) but it returns nil (nilerr)",
+  "apps/computer/local-daemon/internal/linger/localtools/ui_runtime.go:1822:15: var-declaration: should omit type error from declaration of var callErr; it will be inferred from the right-hand side (revive)",
+  "apps/computer/local-daemon/internal/linger/localtools/ui_runtime.go:2542:26: error-strings: error strings should not be capitalized or end with punctuation or a newline (revive)",
+  "apps/computer/local-daemon/internal/linger/localtools/ui_runtime.go:408:41: unnecessary conversion (unconvert)",
+  "apps/computer/local-daemon/internal/linger/localtools/visual_grounding.go:215:3: error is not nil (line 214) but it returns nil (nilerr)",
+  "apps/computer/local-daemon/internal/linger/localtools/visual_grounding.go:219:3: error is not nil (line 217) but it returns nil (nilerr)",
+  "apps/computer/local-daemon/internal/linger/localtools/visual_grounding.go:262:3: error is not nil (line 260) but it returns nil (nilerr)",
+  "apps/computer/local-daemon/internal/linger/localtools/visual_grounding.go:274:3: error is not nil (line 273) but it returns nil (nilerr)",
+  "apps/computer/local-daemon/internal/linger/localtools/visual_grounding.go:280:3: error is not nil (line 278) but it returns nil (nilerr)",
+  "apps/computer/local-daemon/internal/linger/localtools/visual_grounding.go:907:17: G602: slice index out of range (gosec)",
+  "apps/computer/local-daemon/internal/linger/localtools/window_share_other.go:16:28: func (*windowShareWatcher).stopWindow is unused (unused)",
+  "apps/computer/local-daemon/internal/localmodels/pi_profile.go:570:3: error is not nil (line 569) but it returns nil (nilerr)",
+  "apps/computer/local-daemon/internal/localmodels/setup_cli.go:504:3: error is not nil (line 500) but it returns nil (nilerr)",
+  "apps/computer/local-daemon/internal/localmodels/setup_cli.go:527:3: error is not nil (line 523) but it returns nil (nilerr)"
+]

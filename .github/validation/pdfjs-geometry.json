@@ -1,0 +1,814 @@
+{
+  "pdfjs": "6.2.108",
+  "kind": "actual PDF.js items and exact extracted separator functions; hosted tests verify the complete normalizer",
+  "results": [
+    {
+      "page": 1,
+      "before": "Header line\nBody line",
+      "after": "Header line\nBody line",
+      "items": [
+        {
+          "str": "Header line",
+          "dir": "ltr",
+          "width": 61.355999999999995,
+          "height": 12,
+          "transform": [
+            12,
+            0,
+            0,
+            12,
+            72,
+            720
+          ],
+          "fontName": "g_d0_f1",
+          "hasEOL": false
+        },
+        {
+          "str": "Body line",
+          "dir": "ltr",
+          "width": 49.355999999999995,
+          "height": 12,
+          "transform": [
+            12,
+            0,
+            0,
+            12,
+            72,
+            700
+          ],
+          "fontName": "g_d0_f1",
+          "hasEOL": false
+        }
+      ],
+      "styles": {
+        "g_d0_f1": {
+          "fontFamily": "sans-serif",
+          "ascent": 0.9052734375,
+          "descent": -0.2119140625,
+          "vertical": false
+        }
+      }
+    },
+    {
+      "page": 2,
+      "before": "LeftBox RightBox",
+      "after": "LeftBox RightBox",
+      "items": [
+        {
+          "str": "LeftBox",
+          "dir": "ltr",
+          "width": 40.69199999999999,
+          "height": 12,
+          "transform": [
+            12,
+            0,
+            0,
+            12,
+            72,
+            720
+          ],
+          "fontName": "g_d0_f1",
+          "hasEOL": false
+        },
+        {
+          "str": "RightBox",
+          "dir": "ltr",
+          "width": 48.684,
+          "height": 12,
+          "transform": [
+            12,
+            0,
+            0,
+            12,
+            250,
+            720
+          ],
+          "fontName": "g_d0_f1",
+          "hasEOL": false
+        }
+      ],
+      "styles": {
+        "g_d0_f1": {
+          "fontFamily": "sans-serif",
+          "ascent": 0.9052734375,
+          "descent": -0.2119140625,
+          "vertical": false
+        }
+      }
+    },
+    {
+      "page": 3,
+      "before": "See diagram\nFigure label",
+      "after": "See diagram\nFigure label",
+      "items": [
+        {
+          "str": "See diagram",
+          "dir": "ltr",
+          "width": 68.02799999999999,
+          "height": 12,
+          "transform": [
+            12,
+            0,
+            0,
+            12,
+            72,
+            720
+          ],
+          "fontName": "g_d0_f1",
+          "hasEOL": false
+        },
+        {
+          "str": "Figure label",
+          "dir": "ltr",
+          "width": 94.03199999999997,
+          "height": 18,
+          "transform": [
+            18,
+            0,
+            0,
+            18,
+            72,
+            600
+          ],
+          "fontName": "g_d0_f1",
+          "hasEOL": false
+        }
+      ],
+      "styles": {
+        "g_d0_f1": {
+          "fontFamily": "sans-serif",
+          "ascent": 0.9052734375,
+          "descent": -0.2119140625,
+          "vertical": false
+        }
+      }
+    },
+    {
+      "page": 4,
+      "before": "$1,250.00 Total",
+      "after": "$1,250.00 Total",
+      "items": [
+        {
+          "str": "$1,250.00",
+          "dir": "ltr",
+          "width": 53.37599999999999,
+          "height": 12,
+          "transform": [
+            12,
+            0,
+            0,
+            12,
+            400,
+            720
+          ],
+          "fontName": "g_d0_f1",
+          "hasEOL": false
+        },
+        {
+          "str": "Total",
+          "dir": "ltr",
+          "width": 26.676000000000002,
+          "height": 12,
+          "transform": [
+            12,
+            0,
+            0,
+            12,
+            72,
+            720
+          ],
+          "fontName": "g_d0_f1",
+          "hasEOL": false
+        }
+      ],
+      "styles": {
+        "g_d0_f1": {
+          "fontFamily": "sans-serif",
+          "ascent": 0.9052734375,
+          "descent": -0.2119140625,
+          "vertical": false
+        }
+      }
+    },
+    {
+      "page": 5,
+      "before": "Title\nBody text",
+      "after": "Title\nBody text",
+      "items": [
+        {
+          "str": "Title",
+          "dir": "ltr",
+          "width": 45.336,
+          "height": 24,
+          "transform": [
+            24,
+            0,
+            0,
+            24,
+            72,
+            720
+          ],
+          "fontName": "g_d0_f1",
+          "hasEOL": false
+        },
+        {
+          "str": "Body text",
+          "dir": "ltr",
+          "width": 50.02799999999999,
+          "height": 12,
+          "transform": [
+            12,
+            0,
+            0,
+            12,
+            72,
+            708
+          ],
+          "fontName": "g_d0_f1",
+          "hasEOL": false
+        }
+      ],
+      "styles": {
+        "g_d0_f1": {
+          "fontFamily": "sans-serif",
+          "ascent": 0.9052734375,
+          "descent": -0.2119140625,
+          "vertical": false
+        }
+      }
+    },
+    {
+      "page": 6,
+      "before": "OpenAI",
+      "after": "OpenAI",
+      "items": [
+        {
+          "str": "Open",
+          "dir": "ltr",
+          "width": 30.672,
+          "height": 12,
+          "transform": [
+            12,
+            0,
+            0,
+            12,
+            72,
+            720
+          ],
+          "fontName": "g_d0_f2",
+          "hasEOL": false
+        },
+        {
+          "str": "AI",
+          "dir": "ltr",
+          "width": 11.34,
+          "height": 12,
+          "transform": [
+            12,
+            0,
+            0,
+            12,
+            102.672,
+            720
+          ],
+          "fontName": "g_d0_f1",
+          "hasEOL": false
+        }
+      ],
+      "styles": {
+        "g_d0_f2": {
+          "fontFamily": "sans-serif",
+          "ascent": 0.9052734375,
+          "descent": -0.2119140625,
+          "vertical": false
+        },
+        "g_d0_f1": {
+          "fontFamily": "sans-serif",
+          "ascent": 0.9052734375,
+          "descent": -0.2119140625,
+          "vertical": false
+        }
+      }
+    },
+    {
+      "page": 7,
+      "before": "AV",
+      "after": "AV",
+      "items": [
+        {
+          "str": "A",
+          "dir": "ltr",
+          "width": 8.004,
+          "height": 12,
+          "transform": [
+            12,
+            0,
+            0,
+            12,
+            72,
+            720
+          ],
+          "fontName": "g_d0_f1",
+          "hasEOL": false
+        },
+        {
+          "str": "V",
+          "dir": "ltr",
+          "width": 8.004,
+          "height": 12,
+          "transform": [
+            12,
+            0,
+            0,
+            12,
+            79.504,
+            720
+          ],
+          "fontName": "g_d0_f2",
+          "hasEOL": false
+        }
+      ],
+      "styles": {
+        "g_d0_f1": {
+          "fontFamily": "sans-serif",
+          "ascent": 0.9052734375,
+          "descent": -0.2119140625,
+          "vertical": false
+        },
+        "g_d0_f2": {
+          "fontFamily": "sans-serif",
+          "ascent": 0.9052734375,
+          "descent": -0.2119140625,
+          "vertical": false
+        }
+      }
+    },
+    {
+      "page": 8,
+      "before": "Rotated words\nNext line",
+      "after": "Rotated words\nNext line",
+      "items": [
+        {
+          "str": "Rotated",
+          "dir": "ltr",
+          "width": 42.023985304729926,
+          "height": 11.999995803749266,
+          "transform": [
+            10.3923,
+            6,
+            -6,
+            10.3923,
+            100,
+            100
+          ],
+          "fontName": "g_d0_f1",
+          "hasEOL": false
+        },
+        {
+          "str": "words",
+          "dir": "ltr",
+          "width": 32.00398880859929,
+          "height": 11.999995803749266,
+          "transform": [
+            10.3923,
+            6,
+            -6,
+            10.3923,
+            229.90375,
+            175
+          ],
+          "fontName": "g_d0_f1",
+          "hasEOL": false
+        },
+        {
+          "str": "Next line",
+          "dir": "ltr",
+          "width": 46.67998367658466,
+          "height": 11.999995803749266,
+          "transform": [
+            10.3923,
+            6,
+            -6,
+            10.3923,
+            112,
+            79.2154
+          ],
+          "fontName": "g_d0_f1",
+          "hasEOL": false
+        }
+      ],
+      "styles": {
+        "g_d0_f1": {
+          "fontFamily": "sans-serif",
+          "ascent": 0.9052734375,
+          "descent": -0.2119140625,
+          "vertical": false
+        }
+      }
+    },
+    {
+      "page": 9,
+      "before": "m2X",
+      "after": "m2X",
+      "items": [
+        {
+          "str": "m",
+          "dir": "ltr",
+          "width": 9.996,
+          "height": 12,
+          "transform": [
+            12,
+            0,
+            0,
+            12,
+            72,
+            720
+          ],
+          "fontName": "g_d0_f1",
+          "hasEOL": false
+        },
+        {
+          "str": "2",
+          "dir": "ltr",
+          "width": 3.336,
+          "height": 6,
+          "transform": [
+            6,
+            0,
+            0,
+            6,
+            81.996,
+            725
+          ],
+          "fontName": "g_d0_f1",
+          "hasEOL": false
+        },
+        {
+          "str": "X",
+          "dir": "ltr",
+          "width": 8.004,
+          "height": 12,
+          "transform": [
+            12,
+            0,
+            0,
+            12,
+            85.332,
+            720
+          ],
+          "fontName": "g_d0_f1",
+          "hasEOL": false
+        }
+      ],
+      "styles": {
+        "g_d0_f1": {
+          "fontFamily": "sans-serif",
+          "ascent": 0.9052734375,
+          "descent": -0.2119140625,
+          "vertical": false
+        }
+      }
+    },
+    {
+      "page": 10,
+      "before": "ABCD",
+      "after": "ABCD",
+      "items": [
+        {
+          "str": "AB",
+          "dir": "ttb",
+          "width": 12,
+          "height": 24,
+          "transform": [
+            12,
+            0,
+            0,
+            12,
+            200,
+            720
+          ],
+          "fontName": "g_d0_f3",
+          "hasEOL": false
+        },
+        {
+          "str": "CD",
+          "dir": "ttb",
+          "width": 12,
+          "height": 24,
+          "transform": [
+            12,
+            0,
+            0,
+            12,
+            200,
+            696
+          ],
+          "fontName": "g_d0_f4",
+          "hasEOL": false
+        }
+      ],
+      "styles": {
+        "g_d0_f3": {
+          "fontFamily": "serif",
+          "ascent": 0.723,
+          "descent": -0.241,
+          "vertical": true
+        },
+        "g_d0_f4": {
+          "fontFamily": "sans-serif",
+          "ascent": 0.752,
+          "descent": -0.221,
+          "vertical": true
+        }
+      }
+    },
+    {
+      "page": 11,
+      "before": "אב",
+      "after": "אב",
+      "items": [
+        {
+          "str": "א",
+          "dir": "rtl",
+          "width": 8.021484000000001,
+          "height": 12,
+          "transform": [
+            12,
+            0,
+            0,
+            12,
+            150,
+            720
+          ],
+          "fontName": "g_d0_f5",
+          "hasEOL": false
+        },
+        {
+          "str": "ב",
+          "dir": "rtl",
+          "width": 7.3183596,
+          "height": 12,
+          "transform": [
+            12,
+            0,
+            0,
+            12,
+            142.6816,
+            720
+          ],
+          "fontName": "g_d0_f6",
+          "hasEOL": false
+        }
+      ],
+      "styles": {
+        "g_d0_f5": {
+          "fontFamily": "sans-serif",
+          "ascent": 0.92822265625,
+          "descent": -0.23583984375,
+          "vertical": false
+        },
+        "g_d0_f6": {
+          "fontFamily": "sans-serif",
+          "ascent": 0.92822265625,
+          "descent": -0.23583984375,
+          "vertical": false
+        }
+      }
+    },
+    {
+      "page": 12,
+      "before": "Note:Indented body line",
+      "after": "Note:\nIndented body line",
+      "items": [
+        {
+          "str": "Note:",
+          "dir": "ltr",
+          "width": 28.679999999999996,
+          "height": 12,
+          "transform": [
+            12,
+            0,
+            0,
+            12,
+            72,
+            720
+          ],
+          "fontName": "g_d0_f1",
+          "hasEOL": false
+        },
+        {
+          "str": "Indented body line",
+          "dir": "ltr",
+          "width": 98.06399999999998,
+          "height": 12,
+          "transform": [
+            12,
+            0,
+            0,
+            12,
+            101,
+            700
+          ],
+          "fontName": "g_d0_f1",
+          "hasEOL": false
+        }
+      ],
+      "styles": {
+        "g_d0_f1": {
+          "fontFamily": "sans-serif",
+          "ascent": 0.9052734375,
+          "descent": -0.2119140625,
+          "vertical": false
+        }
+      }
+    },
+    {
+      "page": 13,
+      "before": "Note:Confidential footer",
+      "after": "Note:\nConfidential footer",
+      "items": [
+        {
+          "str": "Note:",
+          "dir": "ltr",
+          "width": 28.679999999999996,
+          "height": 12,
+          "transform": [
+            12,
+            0,
+            0,
+            12,
+            72,
+            750
+          ],
+          "fontName": "g_d0_f1",
+          "hasEOL": false
+        },
+        {
+          "str": "Confidential footer",
+          "dir": "ltr",
+          "width": 97.37999999999998,
+          "height": 12,
+          "transform": [
+            12,
+            0,
+            0,
+            12,
+            101,
+            100
+          ],
+          "fontName": "g_d0_f1",
+          "hasEOL": false
+        }
+      ],
+      "styles": {
+        "g_d0_f1": {
+          "fontFamily": "sans-serif",
+          "ascent": 0.9052734375,
+          "descent": -0.2119140625,
+          "vertical": false
+        }
+      }
+    },
+    {
+      "page": 14,
+      "before": "$100.00Subtotal",
+      "after": "$100.00\nSubtotal",
+      "items": [
+        {
+          "str": "$100.00",
+          "dir": "ltr",
+          "width": 43.367999999999995,
+          "height": 12,
+          "transform": [
+            12,
+            0,
+            0,
+            12,
+            200,
+            720
+          ],
+          "fontName": "g_d0_f1",
+          "hasEOL": false
+        },
+        {
+          "str": "Subtotal",
+          "dir": "ltr",
+          "width": 44.028,
+          "height": 12,
+          "transform": [
+            12,
+            0,
+            0,
+            12,
+            156,
+            700
+          ],
+          "fontName": "g_d0_f1",
+          "hasEOL": false
+        }
+      ],
+      "styles": {
+        "g_d0_f1": {
+          "fontFamily": "sans-serif",
+          "ascent": 0.9052734375,
+          "descent": -0.2119140625,
+          "vertical": false
+        }
+      }
+    },
+    {
+      "page": 15,
+      "before": "Note:Figure caption",
+      "after": "Note:\nFigure caption",
+      "items": [
+        {
+          "str": "Note:",
+          "dir": "ltr",
+          "width": 28.679999999999996,
+          "height": 12,
+          "transform": [
+            12,
+            0,
+            0,
+            12,
+            72,
+            720
+          ],
+          "fontName": "g_d0_f1",
+          "hasEOL": false
+        },
+        {
+          "str": "Figure caption",
+          "dir": "ltr",
+          "width": 76.032,
+          "height": 12,
+          "transform": [
+            12,
+            0,
+            0,
+            12,
+            101,
+            600
+          ],
+          "fontName": "g_d0_f1",
+          "hasEOL": false
+        }
+      ],
+      "styles": {
+        "g_d0_f1": {
+          "fontFamily": "sans-serif",
+          "ascent": 0.9052734375,
+          "descent": -0.2119140625,
+          "vertical": false
+        }
+      }
+    },
+    {
+      "page": 16,
+      "before": "Note:Page body",
+      "after": "Note:\nPage body",
+      "items": [
+        {
+          "str": "Note:",
+          "dir": "ltr",
+          "width": 28.679999999999996,
+          "height": 12,
+          "transform": [
+            12,
+            0,
+            0,
+            12,
+            72,
+            720
+          ],
+          "fontName": "g_d0_f1",
+          "hasEOL": false
+        },
+        {
+          "str": "Page body",
+          "dir": "ltr",
+          "width": 57.37200000000001,
+          "height": 12,
+          "transform": [
+            12,
+            0,
+            0,
+            12,
+            101,
+            700
+          ],
+          "fontName": "g_d0_f1",
+          "hasEOL": false
+        }
+      ],
+      "styles": {
+        "g_d0_f1": {
+          "fontFamily": "sans-serif",
+          "ascent": 0.9052734375,
+          "descent": -0.2119140625,
+          "vertical": false
+        }
+      }
+    }
+  ]
+}

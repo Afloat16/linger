@@ -1,0 +1,187 @@
+name: Verify edge-aligned PDF lines and original gates
+on:
+  push:
+    branches: [validate/pdf-edge-aligned-lines-1412-20261209]
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+env:
+  BASE: cb45f4302c6998cee1a6786f8fd3c3a6fd2249f8
+  CANDIDATE: d5cc1fe70899cebae063b29662f02fa9582430f1
+  PREVIOUS: 9374baad21b1aed7f6d61a455f25017e735c8e27
+jobs:
+  pdf_edge_lines:
+    name: ${{ matrix.mode }} actual PDF edge-aligned lines
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - mode: before
+            source: 9374baad21b1aed7f6d61a455f25017e735c8e27
+            tree: 2e0c4db31edabf79b63341f60af1cb58589eb18d
+            go: "false"
+          - mode: after
+            source: d5cc1fe70899cebae063b29662f02fa9582430f1
+            tree: ecf87c8b63ea431bf29a393d71df2498195423a2
+            go: "true"
+    env:
+      MODE: ${{ matrix.mode }}
+      SOURCE_HEAD: ${{ matrix.source }}
+      SOURCE_TREE: ${{ matrix.tree }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Select exact source and preserve fixture evidence
+        id: source
+        run: |
+          for file in generate-pdf-boundaries.py pdf-edge-provenance.json pdfjs-geometry.json verify-pdf-edge-results.py expected-go-diagnostics.json verify-make-check-diagnostics.py; do
+            git show "$GITHUB_SHA:.github/validation/$file" > "$RUNNER_TEMP/$file"
+          done
+          git checkout --detach "$SOURCE_HEAD"
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
+          test "$(git merge-base "$BASE" HEAD)" = "$BASE"
+          test -z "$(git status --porcelain)"
+          python - <<'PY'
+          import hashlib, json, os, subprocess
+          from pathlib import Path
+          def paths(base):
+              return sorted(subprocess.check_output(["git", "diff", "--name-only", base, "HEAD"], text=True).splitlines())
+          expected = sorted([
+              "apps/node-services/src/document-normalizer/README.md",
+              "apps/node-services/src/document-normalizer/document-pdf-extract.ts",
+              "apps/node-services/tests/document-normalizer/document-pdf-inline-styles.test.ts",
+              "apps/node-services/tests/document-normalizer/fixtures/inline-styles.pdf",
+              "apps/node-services/tests/document-normalizer/fixtures/text-boundaries.pdf",
+          ])
+          assert paths(os.environ["BASE"]) == expected
+          if os.environ["MODE"] == "after":
+              assert subprocess.check_output(["git", "rev-parse", "HEAD^"], text=True).strip() == os.environ["PREVIOUS"]
+              assert paths(os.environ["PREVIOUS"]) == [p for p in expected if not p.endswith("/inline-styles.pdf")]
+              raw = Path(expected[-1]).read_bytes()
+              assert hashlib.sha256(raw).hexdigest() == "6250625e50876ddcf3c89c8b48df191757dbd99859fa534ed07b531cf12a6504"
+              assert raw.split(b"\n", 2)[2].isascii()
+          inputs = [
+              "apps/computer/local-daemon", "apps/teamhub/Makefile",
+              "apps/teamhub/.golangci.doc-comments.yml", "apps/teamhub/go.mod",
+              "apps/teamhub/go.sum", ".golangci.yml", "Makefile", ".node-version",
+              ".github/actions/setup/action.yml", "apps/computer/run-test.sh",
+          ]
+          unchanged = []
+          for path in inputs:
+              old = subprocess.check_output(["git", "rev-parse", os.environ["BASE"] + ":" + path], text=True).strip()
+              new = subprocess.check_output(["git", "rev-parse", "HEAD:" + path], text=True).strip()
+              assert old == new, path
+              unchanged.append({"path": path, "base_and_candidate": new})
+          print(json.dumps({"source": os.environ["SOURCE_HEAD"], "tree": os.environ["SOURCE_TREE"], "fullPrFiles": expected, "unchanged_base_go_inputs": unchanged}, indent=2))
+          PY
+      - uses: ./.github/actions/setup
+        with:
+          go: ${{ matrix.go }}
+      - name: Verify original toolchain and gate selection
+        id: identity
+        run: |
+          test "$BASE" = "cb45f4302c6998cee1a6786f8fd3c3a6fd2249f8"
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
+          test -z "$(git status --porcelain)"
+          node --version
+          pnpm --version
+          pnpm exec node --version
+          if [ "$MODE" = after ]; then test "$(go env GOVERSION)" = "go1.26.5"; fi
+          node scripts/check-plan.mjs --base "$BASE"
+          pnpm --filter @linger/node-services exec node --input-type=module -e "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url); if (require('pdfjs-dist/package.json').version !== '6.2.108') throw new Error('Unexpected PDF.js version'); console.log('Actual PDF.js:', require('pdfjs-dist/package.json').version)"
+      - name: Seventeen actual PDF normalization cases on both sources
+        id: focused
+        run: |
+          test_file=apps/node-services/tests/document-normalizer/document-pdf-inline-styles.test.ts
+          fixture_file=apps/node-services/tests/document-normalizer/fixtures/text-boundaries.pdf
+          if [ "$MODE" = before ]; then
+            git show "$CANDIDATE:$test_file" > "$test_file"
+            git show "$CANDIDATE:$fixture_file" > "$fixture_file"
+            test "$(git hash-object apps/node-services/src/document-normalizer/document-pdf-extract.ts)" = "9ee91856046dcf07d5682dc5462eaa45018d32f3"
+          fi
+          trap 'git restore --source="$SOURCE_HEAD" -- "$test_file" "$fixture_file"' EXIT
+          set +e
+          pnpm --filter @linger/node-services exec vitest run tests/document-normalizer/document-pdf-inline-styles.test.ts --reporter=verbose --reporter=json --outputFile.json="$RUNNER_TEMP/pdf-edge-$MODE.json" 2>&1 | tee "$RUNNER_TEMP/pdf-edge-$MODE.log"
+          status=${PIPESTATUS[0]}
+          set -e
+          export FOCUSED_STATUS="$status"
+          python "$RUNNER_TEMP/verify-pdf-edge-results.py"
+      - name: Original full PR fast checks
+        if: matrix.mode == 'after'
+        run: |
+          set +e
+          make check BASE="$BASE" 2>&1 | tee "$RUNNER_TEMP/make-check-original.log"
+          status=${PIPESTATUS[0]}
+          set -e
+          printf '%s\n' "$status" > "$RUNNER_TEMP/make-check-original.status"
+          exit "$status"
+      - name: Classify only the exact known base Go lint diagnostics
+        if: ${{ !cancelled() && matrix.mode == 'after' && steps.focused.outcome == 'success' }}
+        run: python "$RUNNER_TEMP/verify-make-check-diagnostics.py"
+      - name: Original changed Go declaration comment lint
+        if: ${{ !cancelled() && matrix.mode == 'after' && steps.focused.outcome == 'success' }}
+        run: |
+          test "$(go env GOVERSION)" = "go1.26.5"
+          make -C apps/teamhub .tools/bin/golangci-lint-v2.8.0-go1.26.5
+          repo_root="$PWD"
+          (cd apps/computer/local-daemon && "$repo_root/apps/teamhub/.tools/bin/golangci-lint-v2.8.0-go1.26.5" run --allow-parallel-runners --config "$repo_root/apps/teamhub/.golangci.doc-comments.yml" --new-from-rev="$BASE" ./...) 2>&1 | tee "$RUNNER_TEMP/doc-comments.log"
+      - name: Original remaining Go and Python computer gate
+        if: ${{ !cancelled() && matrix.mode == 'after' && steps.focused.outcome == 'success' }}
+        run: make check-computer-go 2>&1 | tee "$RUNNER_TEMP/computer-go.log"
+      - name: Original remaining real Go daemon process regression
+        if: ${{ !cancelled() && matrix.mode == 'after' && steps.focused.outcome == 'success' }}
+        run: |
+          LINGER_GO_LOCAL_DAEMON_TEST=1 bash "$PWD/apps/computer/run-test.sh" pnpm --filter @linger/node-services exec vitest run --project agent tests/agent/runner-gateway/go-local-daemon-process.test.ts --maxWorkers=2 2>&1 | tee "$RUNNER_TEMP/go-process.log"
+      - name: Original repository gate on the full PR
+        if: ${{ !cancelled() && matrix.mode == 'after' && steps.focused.outcome == 'success' }}
+        run: make check-repository-gate BASE="$BASE" 2>&1 | tee "$RUNNER_TEMP/repository-gate.log"
+      - name: Original hooks and final source identity
+        if: ${{ !cancelled() && matrix.mode == 'after' && steps.focused.outcome == 'success' }}
+        run: |
+          pnpm prepare
+          git config user.name Afloat
+          git config user.email ShuffleMonkey@163.com
+          test "$(git config core.hooksPath)" = ".husky/_"
+          test -z "$(git status --porcelain)"
+          message="$(git log -1 --format=%B "$SOURCE_HEAD")"
+          git reset --soft "$PREVIOUS"
+          git commit -m "$message" 2>&1 | tee "$RUNNER_TEMP/hooks.log"
+          test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
+          test "$(git rev-parse HEAD^)" = "$PREVIOUS"
+          test -z "$(git status --porcelain)"
+          git log -1 --format='Original hooks receipt: %H tree=%T parent=%P author=%an <%ae>' | tee -a "$RUNNER_TEMP/hooks.log"
+          git checkout --detach "$SOURCE_HEAD"
+      - name: Verify unchanged exact source
+        if: ${{ !cancelled() && steps.source.outcome == 'success' }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
+          test -z "$(git status --porcelain)"
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: pdf-edge-aligned-lines-${{ matrix.mode }}
+          retention-days: 7
+          path: |
+            ${{ runner.temp }}/pdf-edge-*.json
+            ${{ runner.temp }}/pdf-edge-*.log
+            ${{ runner.temp }}/make-check-original.*
+            ${{ runner.temp }}/make-check-diagnostics.json
+            ${{ runner.temp }}/computer-go.log
+            ${{ runner.temp }}/doc-comments.log
+            ${{ runner.temp }}/go-process.log
+            ${{ runner.temp }}/repository-gate.log
+            ${{ runner.temp }}/hooks.log
+            ${{ runner.temp }}/generate-pdf-boundaries.py
+            ${{ runner.temp }}/pdfjs-geometry.json
+            ${{ runner.temp }}/verify-pdf-edge-results.py
+            ${{ runner.temp }}/expected-go-diagnostics.json
+            ${{ runner.temp }}/verify-make-check-diagnostics.py
