@@ -1,0 +1,132 @@
+name: Verify unchanged staging fixture and remaining Python checks
+
+on:
+  push:
+    branches: [validate/wiki-1401-go-python-tail-20261209]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  BASE: cb45f4302c6998cee1a6786f8fd3c3a6fd2249f8
+  SOURCE_HEAD: 3cfafdf9b0661605dd2c320f8882b9176b7d56a7
+  SOURCE_TREE: 54eacb0dd2e358be1e6ed25b969ae5041fe6d06d
+  SOURCE_PARENT: a8976802eb76cbd68578915ba78468fe8a9b6955
+  DAEMON_TREE: 948862a7413563cc2112cd3cd382b6865a076f83
+  CASE_NAME: TestEngineUpgradeStagingProgressMonotonicAcrossMultiArchiveStageStart
+
+jobs:
+  focused-go-and-python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.SOURCE_HEAD }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          node: "false"
+          install: "false"
+      - name: Verify exact candidate and unchanged daemon input
+        id: identity
+        run: |
+          test "$(go env GOVERSION)" = "go1.26.5"
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
+          test "$(git rev-parse HEAD^)" = "$SOURCE_PARENT"
+          test "$(git rev-parse "$BASE:apps/computer/local-daemon")" = "$DAEMON_TREE"
+          test "$(git rev-parse "$SOURCE_HEAD:apps/computer/local-daemon")" = "$DAEMON_TREE"
+          for source_path in apps/computer/run-test.sh .github/actions/setup/action.yml Makefile; do
+            test "$(git rev-parse "$BASE:$source_path")" = "$(git rev-parse "$SOURCE_HEAD:$source_path")"
+          done
+          git merge-base --is-ancestor "$BASE" HEAD
+          git diff --exit-code
+          git diff --cached --exit-code
+          go version
+          python3 --version
+      - name: Run the original staging case exactly once on baseline
+        if: ${{ !cancelled() && steps.identity.outcome == 'success' }}
+        run: |
+          git checkout --detach "$BASE"
+          test "$(git rev-parse HEAD:apps/computer/local-daemon)" = "$DAEMON_TREE"
+          cd apps/computer/local-daemon
+          bash "$GITHUB_WORKSPACE/apps/computer/run-test.sh" \
+            go test -json -count=1 -run "^$CASE_NAME$" ./internal/localmodels \
+            2>&1 | tee "$RUNNER_TEMP/staging-baseline.jsonl"
+      - name: Run the unchanged original staging case exactly once on candidate
+        if: ${{ !cancelled() && steps.identity.outcome == 'success' }}
+        run: |
+          git checkout --detach "$SOURCE_HEAD"
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
+          cd apps/computer/local-daemon
+          bash "$GITHUB_WORKSPACE/apps/computer/run-test.sh" \
+            go test -json -count=1 -run "^$CASE_NAME$" ./internal/localmodels \
+            2>&1 | tee "$RUNNER_TEMP/staging-candidate.jsonl"
+      - name: Run the original previously interrupted Python command
+        if: ${{ !cancelled() && steps.identity.outcome == 'success' }}
+        run: |
+          git checkout --detach "$SOURCE_HEAD"
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          python3 -m unittest discover -s apps/computer/local-daemon/internal/linger/localtools -p '*_test.py' \
+            2>&1 | tee "$RUNNER_TEMP/computer-python.txt"
+      - name: Record exact test attempts and outcome
+        if: ${{ !cancelled() && steps.identity.outcome == 'success' }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          import re
+
+          temporary = Path(os.environ["RUNNER_TEMP"])
+          receipt = {
+              "base": os.environ["BASE"], "candidate": os.environ["SOURCE_HEAD"],
+              "source_tree": os.environ["SOURCE_TREE"], "daemon_tree": os.environ["DAEMON_TREE"],
+              "case": os.environ["CASE_NAME"], "go": {},
+          }
+          for mode in ("baseline", "candidate"):
+              events = []
+              for line in (temporary / ("staging-" + mode + ".jsonl")).read_text().splitlines():
+                  if line.startswith("{"):
+                      events.append(json.loads(line))
+              tests = [event for event in events if event.get("Test")]
+              starts = [event for event in tests if event["Action"] == "run"]
+              ends = [event for event in tests if event["Action"] in ("pass", "fail", "skip")]
+              assert len(starts) == len(ends) == 1, (mode, starts, ends)
+              assert starts[0]["Test"] == ends[0]["Test"] == os.environ["CASE_NAME"]
+              receipt["go"][mode] = {"attempts": 1, "outcome": ends[0]["Action"], "elapsed": ends[0].get("Elapsed")}
+
+          output = (temporary / "computer-python.txt").read_text()
+          match = re.search(r"Ran (\d+) tests? in ", output)
+          assert match is not None, output
+          assert int(match.group(1)) == 51, match.group(1)
+          assert re.search(r"^OK(?: \(.*\))?$", output, re.MULTILINE), output
+          receipt["python"] = {"tests": 51, "outcome": "OK"}
+          print(json.dumps(receipt))
+          (temporary / "focused-tail-receipt.json").write_text(json.dumps(receipt, indent=2))
+          assert all(case["outcome"] == "pass" for case in receipt["go"].values()), receipt
+          PY
+      - name: Verify final candidate source and index
+        if: always()
+        run: |
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
+          git diff --exit-code
+          git diff --cached --exit-code
+          test -z "$(git status --porcelain)"
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: wiki-1401-focused-go-and-python
+          path: |
+            ${{ runner.temp }}/staging-baseline.jsonl
+            ${{ runner.temp }}/staging-candidate.jsonl
+            ${{ runner.temp }}/computer-python.txt
+            ${{ runner.temp }}/focused-tail-receipt.json
+          retention-days: 7
