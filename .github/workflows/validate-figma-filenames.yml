@@ -1,0 +1,89 @@
+name: Validate Figma export filename regression
+on:
+  push:
+    branches: [validate/figma-instance-filenames-20261209]
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+env:
+  BASE: cb45f4302c6998cee1a6786f8fd3c3a6fd2249f8
+  SOURCE_HEAD: afc39891bc2fda5ca034bc01a6866177be39f28c
+  SOURCE_TREE: 474172044869fc234aed94984bb921cff7242f9c
+  SOURCE_PARENT: a6805ccd0dacb9aee593634439bddf1feecdc88f
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Select exact source
+        run: |
+          git show "$GITHUB_SHA:.github/validation/figma-filenames.py" > "$RUNNER_TEMP/figma-filenames.py"
+          git checkout --detach "$SOURCE_HEAD"
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
+          test "$(git rev-parse HEAD^)" = "$SOURCE_PARENT"
+          test "$(git merge-base "$BASE" HEAD)" = "$BASE"
+          test -z "$(git status --porcelain)"
+      - uses: ./.github/actions/setup
+      - name: Verify source after official setup
+        id: identity
+        run: |
+          test "$BASE" = "cb45f4302c6998cee1a6786f8fd3c3a6fd2249f8"
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
+          test "$(git rev-parse HEAD^)" = "$SOURCE_PARENT"
+          test -z "$(git status --porcelain)"
+      - name: Real CLI export and controlled filename regression
+        id: focused
+        run: python "$RUNNER_TEMP/figma-filenames.py"
+      - name: Original full PR fast-check plan
+        run: make check BASE="$BASE" 2>&1 | tee "$RUNNER_TEMP/figma-make-check.log"
+      - name: Original changed Go declaration comment lint
+        if: ${{ !cancelled() && steps.focused.outcome == 'success' }}
+        run: |
+          test "$(go env GOVERSION)" = "go1.26.5"
+          make -C apps/teamhub .tools/bin/golangci-lint-v2.8.0-go1.26.5
+          figma_repo_root="$PWD"
+          (cd apps/computer/local-daemon && "$figma_repo_root/apps/teamhub/.tools/bin/golangci-lint-v2.8.0-go1.26.5" run --allow-parallel-runners --config "$figma_repo_root/apps/teamhub/.golangci.doc-comments.yml" --new-from-rev="$BASE" ./...) 2>&1 | tee "$RUNNER_TEMP/figma-doc-comments.log"
+      - name: Original remaining Computer Go and Python checks
+        if: ${{ !cancelled() && steps.focused.outcome == 'success' }}
+        run: make check-computer-go 2>&1 | tee "$RUNNER_TEMP/figma-computer-go.log"
+      - name: Original daemon-process regression
+        if: ${{ !cancelled() && steps.focused.outcome == 'success' }}
+        run: LINGER_GO_LOCAL_DAEMON_TEST=1 bash "$PWD/apps/computer/run-test.sh" pnpm --filter @linger/node-services exec vitest run --project agent tests/agent/runner-gateway/go-local-daemon-process.test.ts --maxWorkers=2 2>&1 | tee "$RUNNER_TEMP/figma-daemon-process.log"
+      - name: Original repository gate
+        if: ${{ !cancelled() && steps.focused.outcome == 'success' }}
+        run: make check-repository-gate BASE="$BASE" 2>&1 | tee "$RUNNER_TEMP/figma-repository-gate.log"
+      - name: Original hooks and final source identity
+        if: ${{ !cancelled() && steps.focused.outcome == 'success' }}
+        run: |
+          pnpm prepare
+          git config user.name Afloat
+          git config user.email ShuffleMonkey@163.com
+          test "$(git config core.hooksPath)" = ".husky/_"
+          test -z "$(git status --porcelain)"
+          figma_commit_message="$(git log -1 --format=%B "$SOURCE_HEAD")"
+          git reset --soft "$SOURCE_PARENT"
+          git commit -m "$figma_commit_message"
+          test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
+          test "$(git rev-parse HEAD^)" = "$SOURCE_PARENT"
+          test -z "$(git status --porcelain)"
+          git log -1 --format='Original hooks receipt: %H tree=%T parent=%P author=%an <%ae>' | tee "$RUNNER_TEMP/figma-hooks.log"
+          git checkout --detach "$SOURCE_HEAD"
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
+          test -z "$(git status --porcelain)"
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: figma-filename-regression
+          path: |
+            ${{ runner.temp }}/figma-filename-regression/
+            ${{ runner.temp }}/figma-*.log
+          retention-days: 7
