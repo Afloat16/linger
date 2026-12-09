@@ -1,0 +1,43 @@
+name: Diagnose the current main Go lint
+on:
+  push:
+    branches: [validate/current-main-go-diagnostic-20261209]
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+env:
+  BASE: caa7cc25cb30a92e41cb5c8464cfbc2e29e431ab
+  CANDIDATE: 9deccaf108207d7ffa2b565e5f390be783a9ef3f
+jobs:
+  unmodified_current_main_go_lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Select the unmodified current base
+        run: |
+          git show "$GITHUB_SHA:.github/validation/current-main-go-lint.py" > "$RUNNER_TEMP/current-main-go-lint.py"
+          git checkout --detach "$BASE"
+          test "$(git rev-parse HEAD)" = "$BASE"
+          test "$(git rev-parse HEAD^{tree})" = "1a2c741dc0f75aafea9cb99d6e55e983d2f0bf97"
+          test -z "$(git status --porcelain)"
+      - uses: ./.github/actions/setup
+        with:
+          node: "false"
+          install: "false"
+          go: "true"
+      - name: Record the original current-base lint diagnostics
+        run: python "$RUNNER_TEMP/current-main-go-lint.py"
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: current-main-go-lint-diagnostic
+          path: |
+            ${{ runner.temp }}/current-main-go-lint.log
+            ${{ runner.temp }}/current-main-go-lint.json
+          retention-days: 7
