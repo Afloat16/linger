@@ -1,4 +1,4 @@
-name: Verify baseline and finish original PR gates
+name: Compare unchanged daemon restart process gate
 on:
   push:
     branches: [validate/review-regressions-1392-1403-1407-20261209]
@@ -10,131 +10,65 @@ defaults:
 env:
   BASE: cb45f4302c6998cee1a6786f8fd3c3a6fd2249f8
 jobs:
-  original_base_go_lint_diagnostic:
+  original_process_gate:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Check out the unmodified original base
-        run: |
-          git show "$GITHUB_SHA:.github/validation/original-base-go-lint.py" > "$RUNNER_TEMP/original-base-go-lint.py"
-          git show "$GITHUB_SHA:.github/validation/expected-go-diagnostics.json" > "$RUNNER_TEMP/expected-go-diagnostics.json"
-          git checkout --detach "$BASE"
-          test "$(git rev-parse HEAD)" = "$BASE"
-          test -z "$(git status --porcelain)"
-      - uses: ./.github/actions/setup
-        with:
-          node: "false"
-          install: "false"
-          go: "true"
-      - name: Reproduce exactly the original base's 17 Go lint diagnostics
-        run: python "$RUNNER_TEMP/original-base-go-lint.py"
-      - uses: actions/upload-artifact@v6
-        if: always()
-        with:
-          name: unchanged-base-go-lint-diagnostic
-          path: |
-            ${{ runner.temp }}/original-base-go-lint.log
-            ${{ runner.temp }}/original-base-go-lint.json
-          retention-days: 7
-
-  remaining_original_checks:
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         include:
-          - pr: "1392"
-            source: c0576176162986ca461b0cedb17d470061834288
-            tree: 12a4df95b2bace5842f625e9604dcd63082b37df
-            parent: b97ff47df5dbe2da9c225e840234d227b9f3ed4f
-          - pr: "1403"
+          - label: original-base
+            source: cb45f4302c6998cee1a6786f8fd3c3a6fd2249f8
+            tree: 5e8c5408a1fa63bdde2eac097c646180ebbf2903
+          - label: unchanged-1403
             source: c94662f5669cb78b2b9d44a2d18fc62b4243a6fb
             tree: af9814cfc8e60a79bb34403350d50ccc74fb6720
-            parent: 45c40e0cd61af888680edcf547ed709b314bf95b
-          - pr: "1407"
-            source: 1ed074bba902497a1b3b73c5101202689e8dafd9
-            tree: f334927ba27acec80303ee10f39d38c9aa6ab3fc
-            parent: d6355b653c8a7439285fc7104b59f4e4296dcc27
     env:
-      REVIEW_PR: ${{ matrix.pr }}
       SOURCE_HEAD: ${{ matrix.source }}
       SOURCE_TREE: ${{ matrix.tree }}
-      SOURCE_PARENT: ${{ matrix.parent }}
+      RECEIPT_LABEL: ${{ matrix.label }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Select the unchanged exact candidate
+      - name: Select exact source and confirm unchanged process inputs
         run: |
           git checkout --detach "$SOURCE_HEAD"
           test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
           test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
-          test "$(git rev-parse HEAD^)" = "$SOURCE_PARENT"
           git merge-base --is-ancestor "$BASE" HEAD
-          test "$(git merge-base "$BASE" HEAD)" = "$BASE"
           test -z "$(git status --porcelain)"
+          python - <<'PY'
+          import json
+          import subprocess
+          base = "cb45f4302c6998cee1a6786f8fd3c3a6fd2249f8"
+          source = "c94662f5669cb78b2b9d44a2d18fc62b4243a6fb"
+          paths = ["apps/computer/local-daemon", "apps/computer/run-test.sh", "apps/teamhub-cli", "apps/node-services/src/agent", "apps/node-services/tests/agent", "apps/node-services/vitest.config.ts", "vitest.config.ts", "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", ".npmrc", ".github/actions/setup/action.yml"]
+          report = []
+          for path in paths:
+              a = subprocess.check_output(["git", "rev-parse", f"{base}:{path}"], text=True).strip()
+              b = subprocess.check_output(["git", "rev-parse", f"{source}:{path}"], text=True).strip()
+              assert a == b, (path, a, b)
+              report.append({"path": path, "base_and_candidate": a})
+          print(json.dumps({"unchanged_process_inputs": report}, indent=2))
+          PY
       - uses: ./.github/actions/setup
-      - name: Recheck original setup and source identity
-        id: identity
+      - name: Run the original unchanged twelve-case process gate once
         run: |
           test "$BASE" = "cb45f4302c6998cee1a6786f8fd3c3a6fd2249f8"
           test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
           test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
-          git diff --exit-code
-          node scripts/check-plan.mjs --base "$BASE"
-      - name: Original changed Go declaration comment lint
-        if: ${{ !cancelled() && steps.identity.outcome == 'success' }}
+          LINGER_GO_LOCAL_DAEMON_TEST=1 bash "$PWD/apps/computer/run-test.sh" pnpm --filter @linger/node-services exec vitest run --project agent tests/agent/runner-gateway/go-local-daemon-process.test.ts --maxWorkers=2 2>&1 | tee "$RUNNER_TEMP/go-process-$RECEIPT_LABEL.log"
+      - name: Confirm source identity after the unchanged gate
+        if: always()
         run: |
-          test "$(go env GOVERSION)" = "go1.26.5"
-          make -C apps/teamhub .tools/bin/golangci-lint-v2.8.0-go1.26.5
-          root="$PWD"
-          (cd apps/computer/local-daemon && "$root/apps/teamhub/.tools/bin/golangci-lint-v2.8.0-go1.26.5" run --allow-parallel-runners --config "$root/apps/teamhub/.golangci.doc-comments.yml" --new-from-rev="$BASE" ./...) 2>&1 | tee "$RUNNER_TEMP/doc-comments-$REVIEW_PR.log"
-      - name: Original remaining Go and Python computer gate
-        if: ${{ !cancelled() && steps.identity.outcome == 'success' }}
-        run: |
-          make check-computer-go 2>&1 | tee "$RUNNER_TEMP/computer-go-$REVIEW_PR.log"
-      - name: Original remaining real Go daemon process regression
-        if: ${{ !cancelled() && steps.identity.outcome == 'success' }}
-        run: |
-          LINGER_GO_LOCAL_DAEMON_TEST=1 bash "$PWD/apps/computer/run-test.sh" pnpm --filter @linger/node-services exec vitest run --project agent tests/agent/runner-gateway/go-local-daemon-process.test.ts --maxWorkers=2 2>&1 | tee "$RUNNER_TEMP/go-process-$REVIEW_PR.log"
-      - name: Original repository gate
-        if: ${{ !cancelled() && steps.identity.outcome == 'success' }}
-        run: |
-          make check-repository-gate BASE="$BASE" 2>&1 | tee "$RUNNER_TEMP/repository-gate-$REVIEW_PR.log"
-      - name: Original hooks and final source identity
-        if: ${{ !cancelled() && steps.identity.outcome == 'success' }}
-        run: |
-          pnpm prepare
-          git config user.name Afloat
-          git config user.email ShuffleMonkey@163.com
-          test "$(git config core.hooksPath)" = ".husky/_"
-          git diff --exit-code
-          test -z "$(git status --porcelain)"
-          message="$(git log -1 --format=%B "$SOURCE_HEAD")"
-          git reset --soft "$SOURCE_PARENT"
-          git commit -m "$message"
-          test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
-          test "$(git rev-parse HEAD^)" = "$SOURCE_PARENT"
-          test -z "$(git status --porcelain)"
-          git log -1 --format='Original hooks receipt: %H tree=%T parent=%P author=%an <%ae>' | tee "$RUNNER_TEMP/hooks-$REVIEW_PR.log"
-          git checkout --detach "$SOURCE_HEAD"
           test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
           test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
           test -z "$(git status --porcelain)"
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: remaining-original-checks-${{ env.REVIEW_PR }}
-          path: |
-            ${{ runner.temp }}/doc-comments-${{ env.REVIEW_PR }}.log
-            ${{ runner.temp }}/computer-go-${{ env.REVIEW_PR }}.log
-            ${{ runner.temp }}/go-process-${{ env.REVIEW_PR }}.log
-            ${{ runner.temp }}/repository-gate-${{ env.REVIEW_PR }}.log
-            ${{ runner.temp }}/hooks-${{ env.REVIEW_PR }}.log
+          name: original-daemon-process-${{ env.RECEIPT_LABEL }}
+          path: ${{ runner.temp }}/go-process-${{ env.RECEIPT_LABEL }}.log
           retention-days: 7
