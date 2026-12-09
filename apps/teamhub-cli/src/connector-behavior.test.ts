@@ -228,6 +228,27 @@ describe("reviewed Connector command boundaries", () => {
     expect((await f.run(args)).code).toBe(2);
     expect(f.calls).toEqual([]);
   });
+  it.each([
+    ["read", "FileKey", "--node", "I1:2"],
+    [
+      "export",
+      "https://www.figma.com/design/FileKey/Components?node-id=1%3A2%3B3%3A4",
+      "--format",
+      "png",
+      "--output",
+      "x.png",
+    ],
+  ])(
+    "rejects incomplete Figma instance paths before %s authorization",
+    async (...args) => {
+      const f = await fixture("figma", () => ({}));
+      const result = await f.run(["figma", ...args]);
+      expect({ code: result.code, requests: f.calls.length }).toEqual({
+        code: 2,
+        requests: 0,
+      });
+    },
+  );
   it("stages exact Gmail attachment bytes and keeps no local copy", async () => {
     const f = await fixture("gmail", (slug, args) => {
       expect(slug).toBe("GMAIL_CREATE_EMAIL_DRAFT");

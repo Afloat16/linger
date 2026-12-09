@@ -195,7 +195,7 @@ export const figmaCommandDefinitions: CommandDefinition[] = (
 );
 function figmaNode(value: string): string {
   const node = value.replaceAll("-", ":");
-  if (!/^I?\d+:\d+(?:;\d+:\d+)*$/u.test(node))
+  if (!/^(?:\d+:\d+|I\d+:\d+(?:;\d+:\d+)+)$/u.test(node))
     usage("Use a node ID such as 1:2 or a nested instance ID.");
   return node;
 }

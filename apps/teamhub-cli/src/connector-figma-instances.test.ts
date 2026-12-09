@@ -14,11 +14,16 @@ it.each([
   },
 );
 
-it.each(["I1:2;", "I1:2;;3:4", "1:2,3:4", "1:2/3:4"])(
-  "rejects an incomplete or multiple-node target %s",
-  (nodeId) => {
-    const url = new URL("https://www.figma.com/design/FileKey/Components");
-    url.searchParams.set("node-id", nodeId);
-    expect(() => figmaTarget(url.href)).toThrow();
-  },
-);
+it.each([
+  "I1:2",
+  "I1-2",
+  "1:2;3:4",
+  "I1:2;",
+  "I1:2;;3:4",
+  "1:2,3:4",
+  "1:2/3:4",
+])("rejects an incomplete or multiple-node target %s", (nodeId) => {
+  const url = new URL("https://www.figma.com/design/FileKey/Components");
+  url.searchParams.set("node-id", nodeId);
+  expect(() => figmaTarget(url.href)).toThrow();
+});
