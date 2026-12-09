@@ -1,0 +1,85 @@
+name: Check unchanged Go cleanup and remaining Figma gates
+on:
+  push:
+    branches: [validate/figma-filenames-go-tail-20261209]
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+env:
+  BASE: cb45f4302c6998cee1a6786f8fd3c3a6fd2249f8
+  SOURCE_HEAD: afc39891bc2fda5ca034bc01a6866177be39f28c
+  SOURCE_TREE: 474172044869fc234aed94984bb921cff7242f9c
+jobs:
+  remaining_checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Select unchanged candidate
+        run: |
+          git checkout --detach "$SOURCE_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
+          test "$(git merge-base "$BASE" HEAD)" = "$BASE"
+          test -z "$(git status --porcelain)"
+      - uses: ./.github/actions/setup
+      - name: Verify identical Go and runtime inputs
+        id: identity
+        run: |
+          test "$BASE" = "cb45f4302c6998cee1a6786f8fd3c3a6fd2249f8"
+          test "$(go env GOVERSION)" = "go1.26.5"
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
+          for figma_input_path in apps/computer/local-daemon apps/computer/run-test.sh Makefile apps/teamhub/Makefile .github/actions/setup/action.yml .node-version pnpm-lock.yaml pnpm-workspace.yaml package.json; do
+            test "$(git rev-parse "$BASE:$figma_input_path")" = "$(git rev-parse "$SOURCE_HEAD:$figma_input_path")"
+            git rev-parse "$SOURCE_HEAD:$figma_input_path"
+          done
+          test -z "$(git status --porcelain)"
+      - name: One unchanged-base cleanup case
+        if: ${{ !cancelled() && steps.identity.outcome == 'success' }}
+        run: |
+          git checkout --detach "$BASE"
+          test "$(git rev-parse HEAD)" = "$BASE"
+          test -z "$(git status --porcelain)"
+          figma_repo_root="$PWD"
+          (cd apps/computer/local-daemon && bash "$figma_repo_root/apps/computer/run-test.sh" go test ./internal/localmodels -run '^TestSpeechDownloadMonotonicAcrossVerifyAndRefreshRace$' -count=1 -v) 2>&1 | tee "$RUNNER_TEMP/figma-base-cleanup-case.log"
+      - name: Restore and verify unchanged candidate
+        id: candidate
+        if: ${{ !cancelled() && steps.identity.outcome == 'success' }}
+        run: |
+          git checkout --detach "$SOURCE_HEAD"
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
+          test -z "$(git status --porcelain)"
+      - name: One unchanged-candidate cleanup case
+        if: ${{ !cancelled() && steps.candidate.outcome == 'success' }}
+        run: |
+          figma_repo_root="$PWD"
+          (cd apps/computer/local-daemon && bash "$figma_repo_root/apps/computer/run-test.sh" go test ./internal/localmodels -run '^TestSpeechDownloadMonotonicAcrossVerifyAndRefreshRace$' -count=1 -v) 2>&1 | tee "$RUNNER_TEMP/figma-candidate-cleanup-case.log"
+      - name: Original remaining native provider and UI runtime command
+        if: ${{ !cancelled() && steps.candidate.outcome == 'success' }}
+        run: |
+          figma_repo_root="$PWD"
+          (cd apps/computer/local-daemon && bash "$figma_repo_root/apps/computer/run-test.sh" go test ./internal/provider/native ./internal/uiruntime) 2>&1 | tee "$RUNNER_TEMP/figma-native-ui.log"
+      - name: Original remaining Python command
+        if: ${{ !cancelled() && steps.candidate.outcome == 'success' }}
+        run: python3 -m unittest discover -s apps/computer/local-daemon/internal/linger/localtools -p '*_test.py' 2>&1 | tee "$RUNNER_TEMP/figma-python.log"
+      - name: Final exact source and clean tree
+        if: ${{ !cancelled() && steps.candidate.outcome == 'success' }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
+          test -z "$(git status --porcelain)"
+          git diff --exit-code
+          git diff --cached --exit-code
+          git log -1 --format='Final unchanged source: %H tree=%T parent=%P author=%an <%ae>'
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: figma-unchanged-go-cleanup-tail
+          path: ${{ runner.temp }}/figma-*.log
+          retention-days: 7
