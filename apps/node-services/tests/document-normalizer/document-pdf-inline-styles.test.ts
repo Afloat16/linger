@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 
-import { expect, it } from "vitest";
+import { beforeAll, expect, it } from "vitest";
 
 import { normalizeDocumentContent } from "../../src/document-normalizer/document-normalizer-core.js";
 import { PDF_MEDIA_TYPE } from "../../src/document-normalizer/document-normalizer.js";
@@ -23,4 +23,67 @@ it("preserves words and word separators across PDF font changes", async () => {
   expect(new TextDecoder().decode(markdown)).toBe(
     "Positioned words\nProduct: ABC-123\nVisit OpenAI\nSeparate words remain separate.\n",
   );
+});
+
+const boundaryCases = [
+  {
+    name: "separate Form XObject lines",
+    page: 0,
+    expected: "Header line\nBody line",
+  },
+  {
+    name: "separate Form XObject columns",
+    page: 1,
+    expected: "LeftBox RightBox",
+  },
+  {
+    name: "a transformed Form XObject after page text",
+    page: 2,
+    expected: "See diagram\nFigure label",
+  },
+  {
+    name: "backward same-line placement",
+    page: 3,
+    expected: "$1,250.00 Total",
+  },
+  {
+    name: "a tight line break after a larger font",
+    page: 4,
+    expected: "Title\nBody text",
+  },
+  { name: "adjacent Form XObject font fragments", page: 5, expected: "OpenAI" },
+  { name: "overlapping kerning across fonts", page: 6, expected: "AV" },
+  {
+    name: "rotated Form XObject boundaries",
+    page: 7,
+    expected: "Rotated words\nNext line",
+  },
+  { name: "inline superscript font fragments", page: 8, expected: "m2X" },
+  { name: "vertical font fragments", page: 9, expected: "ABCD" },
+  {
+    name: "adjacent right-to-left font fragments",
+    page: 10,
+    expected: "\u05d0\u05d1",
+  },
+];
+
+let boundaryPages: string[];
+beforeAll(async () => {
+  // ReportLab Canvas pages use real Form XObjects, translated/rotated placement,
+  // independent text objects, font changes, a text rise, and vertical CID fonts.
+  // The RTL page embeds DejaVu Sans subsets so PDF.js reads actual Unicode text.
+  const source = await readFile(
+    new URL("./fixtures/text-boundaries.pdf", import.meta.url),
+  );
+  const markdown = await normalizeDocumentContent({
+    filename: "text-boundaries.pdf",
+    mediaType: PDF_MEDIA_TYPE,
+    source,
+  });
+  boundaryPages = new TextDecoder().decode(markdown).trimEnd().split("\n\n");
+  expect(boundaryPages).toHaveLength(boundaryCases.length);
+});
+
+it.each(boundaryCases)("preserves $name", ({ page, expected }) => {
+  expect(boundaryPages[page]).toBe(expected);
 });

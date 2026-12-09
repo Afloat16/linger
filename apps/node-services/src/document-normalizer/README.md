@@ -26,7 +26,9 @@ ZIP imports keep each extracted document's indentation and trailing spaces when
 adding its filename heading. Only the canonical final newline is removed before
 joining sections, so indented code blocks and Markdown hard breaks stay intact.
 
-PDF text extraction preserves PDF.js whitespace and end-of-line markers without
-adding spaces between text items. Inline font changes can split a single word or
-identifier into multiple items; those boundaries must not change the extracted
-text. PDF.js still supplies separators for spatial gaps between words.
+PDF text extraction preserves PDF.js whitespace and end-of-line markers.
+When horizontal text items have no separator, their page-space positions recover
+word and line boundaries across Form XObjects and backward text placement.
+Adjacent font changes, kerning, and superscripts remain part of the same word;
+vertical text retains PDF.js's layout markers. Text stays in the PDF's extraction
+order rather than being reordered into rows or columns.
