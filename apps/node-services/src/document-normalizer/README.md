@@ -25,3 +25,8 @@ stored Markdown remains until a text sync runs again.
 ZIP imports keep each extracted document's indentation and trailing spaces when
 adding its filename heading. Only the canonical final newline is removed before
 joining sections, so indented code blocks and Markdown hard breaks stay intact.
+
+PDF text extraction preserves PDF.js whitespace and end-of-line markers without
+adding spaces between text items. Inline font changes can split a single word or
+identifier into multiple items; those boundaries must not change the extracted
+text. PDF.js still supplies separators for spatial gaps between words.

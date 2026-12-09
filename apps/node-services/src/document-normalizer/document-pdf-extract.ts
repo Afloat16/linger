@@ -46,9 +46,11 @@ export async function extractPdfMarkdown(source: Uint8Array): Promise<string> {
       const page = await document.getPage(number);
       try {
         const content = await page.getTextContent();
+        // PDF.js emits whitespace for text-position gaps. A font change can
+        // split one word across items without introducing a word separator.
         const native = content.items
           .flatMap((item) =>
-            "str" in item ? [item.str, item.hasEOL ? "\n" : " "] : [],
+            "str" in item ? [item.str, item.hasEOL ? "\n" : ""] : [],
           )
           .join("")
           .replace(/ +\n/g, "\n")
