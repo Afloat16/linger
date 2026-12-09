@@ -1,0 +1,145 @@
+name: Validate the duplicate model queue import fix
+on:
+  push:
+    branches: [validate/model-queue-import-20261209]
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+env:
+  BASE: caa7cc25cb30a92e41cb5c8464cfbc2e29e431ab
+  SOURCE_HEAD: 9deccaf108207d7ffa2b565e5f390be783a9ef3f
+  SOURCE_TREE: 4269d30caf579b72c4911473a67fa81b8639fdf4
+jobs:
+  exact_candidate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Select the exact one-file source candidate
+        run: |
+          git show "$GITHUB_SHA:.github/validation/main-import-gate.py" > "$RUNNER_TEMP/main-import-gate.py"
+          git show "$GITHUB_SHA:.github/validation/expected-go-diagnostics.json" > "$RUNNER_TEMP/expected-go-diagnostics.json"
+          git checkout --detach "$SOURCE_HEAD"
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
+          test "$(git rev-parse HEAD^)" = "$BASE"
+          test "$(git diff --name-only "$BASE" HEAD)" = "apps/node-services/src/agent/runner-gateway/model-queue.ts"
+          test -z "$(git status --porcelain)"
+      - uses: ./.github/actions/setup
+      - name: Check original toolchain and selected gates
+        id: identity
+        run: |
+          test "$BASE" = "caa7cc25cb30a92e41cb5c8464cfbc2e29e431ab"
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
+          test -z "$(git status --porcelain)"
+          node --version
+          pnpm --version
+          test "$(go env GOVERSION)" = "go1.26.5"
+          node scripts/check-plan.mjs --base "$BASE"
+      - name: Original Node Services static gate
+        if: ${{ !cancelled() && steps.identity.outcome == 'success' }}
+        run: make check-node-services-static 2>&1 | tee "$RUNNER_TEMP/main-import-static.log"
+      - name: Existing model queue and runtime model call suites
+        if: ${{ !cancelled() && steps.identity.outcome == 'success' }}
+        run: |
+          pnpm --filter @linger/node-services exec vitest run tests/agent/runner-gateway/model-queue.test.ts tests/runtime-model-call.test.ts --reporter=verbose --reporter=json --outputFile.json="$RUNNER_TEMP/main-import-focused.json" 2>&1 | tee "$RUNNER_TEMP/main-import-focused.log"
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          d = json.loads((Path(os.environ["RUNNER_TEMP"]) / "main-import-focused.json").read_text())
+          assert d["success"] is True
+          suites = d["testResults"]
+          expected = ["tests/agent/runner-gateway/model-queue.test.ts", "tests/runtime-model-call.test.ts"]
+          assert len(suites) == 2
+          assert all(any(s["name"].endswith(p) for s in suites) for p in expected)
+          cases = [case for suite in suites for case in suite["assertionResults"]]
+          assert len(cases) == d["numTotalTests"] > 0
+          assert all(case["status"] == "passed" for case in cases)
+          print(json.dumps({"source": os.environ["SOURCE_HEAD"], "existing_test_count": len(cases), "passed": d["numPassedTests"], "failed": d["numFailedTests"], "skipped": d["numPendingTests"]}))
+          PY
+      - name: Original full selected fast checks
+        id: fast
+        if: ${{ !cancelled() && steps.identity.outcome == 'success' }}
+        run: |
+          set +e
+          make check BASE="$BASE" 2>&1 | tee "$RUNNER_TEMP/main-import-make-check.log"
+          check_status=("${PIPESTATUS[@]}")
+          set -e
+          test "${check_status[1]}" = 0
+          printf '%s\n' "${check_status[0]}" > "$RUNNER_TEMP/main-import-make-check.status"
+          exit "${check_status[0]}"
+      - name: Classify only the exact existing Go lint diagnostics
+        if: ${{ !cancelled() && steps.identity.outcome == 'success' && steps.fast.outcome == 'failure' }}
+        run: python "$RUNNER_TEMP/main-import-gate.py"
+      - name: Original interrupted Go doc-comment lint
+        if: ${{ !cancelled() && steps.identity.outcome == 'success' && steps.fast.outcome == 'failure' }}
+        run: |
+          test "$(go env GOVERSION)" = "go1.26.5"
+          make -C apps/teamhub .tools/bin/golangci-lint-v2.8.0-go1.26.5
+          check_root="$PWD"
+          (cd apps/computer/local-daemon && "$check_root/apps/teamhub/.tools/bin/golangci-lint-v2.8.0-go1.26.5" run --allow-parallel-runners --config "$check_root/apps/teamhub/.golangci.doc-comments.yml" --new-from-rev="$BASE" ./...) 2>&1 | tee "$RUNNER_TEMP/main-import-doc-comments.log"
+      - name: Original remaining Go compile gate
+        if: ${{ !cancelled() && steps.identity.outcome == 'success' && steps.fast.outcome == 'failure' }}
+        run: |
+          (cd apps/computer/local-daemon && go test ./... -run '^$') 2>&1 | tee "$RUNNER_TEMP/main-import-go-compile.log"
+      - name: Original remaining Go platform tests
+        if: ${{ !cancelled() && steps.identity.outcome == 'success' && steps.fast.outcome == 'failure' }}
+        run: |
+          check_root="$PWD"
+          (cd apps/computer/local-daemon && bash "$check_root/apps/computer/run-test.sh" go test ./internal/platform/...) 2>&1 | tee "$RUNNER_TEMP/main-import-go-platform.log"
+      - name: Original remaining Go command and runtime packages
+        if: ${{ !cancelled() && steps.identity.outcome == 'success' && steps.fast.outcome == 'failure' }}
+        run: |
+          check_root="$PWD"
+          (cd apps/computer/local-daemon && bash "$check_root/apps/computer/run-test.sh" go test ./cmd/linger-computer-daemon ./cmd/linger-computer-launcher ./cmd/linger-pi-launcher ./cmd/linger-teamhub-launcher ./internal/computercli ./internal/computerconfig ./internal/daemon ./internal/linger/context ./internal/linger/assignment ./internal/linger/control ./internal/linger/registration ./internal/linger/localskills ./internal/linger/mcpproxy ./internal/linger/transport ./internal/linger/runtimehistory ./internal/linger/localtools ./internal/process ./internal/workspace ./internal/provider ./internal/provider/redact ./internal/permission ./internal/localmodels) 2>&1 | tee "$RUNNER_TEMP/main-import-go-packages.log"
+      - name: Original remaining native provider and UI runtime tests
+        if: ${{ !cancelled() && steps.identity.outcome == 'success' && steps.fast.outcome == 'failure' }}
+        run: |
+          check_root="$PWD"
+          (cd apps/computer/local-daemon && bash "$check_root/apps/computer/run-test.sh" go test ./internal/provider/native ./internal/uiruntime) 2>&1 | tee "$RUNNER_TEMP/main-import-go-native.log"
+      - name: Original remaining Python tests
+        if: ${{ !cancelled() && steps.identity.outcome == 'success' && steps.fast.outcome == 'failure' }}
+        run: |
+          python3 -m unittest discover -s apps/computer/local-daemon/internal/linger/localtools -p '*_test.py' 2>&1 | tee "$RUNNER_TEMP/main-import-python.log"
+      - name: Original remaining real Go daemon process gate
+        if: ${{ !cancelled() && steps.identity.outcome == 'success' && steps.fast.outcome == 'failure' }}
+        run: |
+          LINGER_GO_LOCAL_DAEMON_TEST=1 bash "$PWD/apps/computer/run-test.sh" pnpm --filter @linger/node-services exec vitest run --project agent tests/agent/runner-gateway/go-local-daemon-process.test.ts --maxWorkers=2 2>&1 | tee "$RUNNER_TEMP/main-import-go-process.log"
+      - name: Original repository gate
+        if: ${{ !cancelled() && steps.identity.outcome == 'success' }}
+        run: |
+          make check-repository-gate BASE="$BASE" 2>&1 | tee "$RUNNER_TEMP/main-import-repository-gate.log"
+      - name: Original hooks and final exact source identity
+        if: ${{ !cancelled() && steps.identity.outcome == 'success' }}
+        run: |
+          pnpm prepare
+          git config user.name Afloat
+          git config user.email ShuffleMonkey@163.com
+          test "$(git config core.hooksPath)" = ".husky/_"
+          test -z "$(git status --porcelain)"
+          message="$(git log -1 --format=%B "$SOURCE_HEAD")"
+          git reset --soft "$BASE"
+          git commit -m "$message"
+          test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
+          test "$(git rev-parse HEAD^)" = "$BASE"
+          test -z "$(git status --porcelain)"
+          git log -1 --format='Original hooks receipt: %H tree=%T parent=%P author=%an <%ae>' | tee "$RUNNER_TEMP/main-import-hooks.log"
+          git checkout --detach "$SOURCE_HEAD"
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
+          test -z "$(git status --porcelain)"
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: model-queue-import-source-and-gates
+          path: |
+            ${{ runner.temp }}/main-import-*.log
+            ${{ runner.temp }}/main-import-*.json
+            ${{ runner.temp }}/main-import-*.status
+          retention-days: 7
