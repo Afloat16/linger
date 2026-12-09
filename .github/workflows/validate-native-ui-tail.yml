@@ -28,9 +28,6 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - uses: ./.github/actions/setup
-        with:
-          node: "false"
-          install: "false"
       - name: Verify exact source and original gate inputs
         run: |
           test "$(go env GOVERSION)" = "go1.26.5"
