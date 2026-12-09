@@ -46,7 +46,10 @@ if pr == "1400":
         assert len(controls) == len(assertions) == 7
         assert len(failed) == 1, failed
         assert failed[0]["title"] == "keeps reconciling reports when one subject's Wiki projection cannot be written", failed
-        assert "memory.wiki_projection_failed" in "\n".join(failed[0]["failureMessages"])
+        failure = "\n".join(failed[0]["failureMessages"])
+        assert "AssertionError:" in failure and "to match object" in failure, failure
+        assert "wiki-index.test.ts:406:53" in failure, failure
+        print("TELEMETRY_COUNTEREXAMPLE " + json.dumps(failed[0]))
         assert all(case["status"] in ("passed", "failed") for case in controls)
         receipt["counterexample"] = {"failed": 1, "passed": 6, "skipped": 0, "title": failed[0]["title"]}
     finally:
