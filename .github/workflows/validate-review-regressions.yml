@@ -1,0 +1,194 @@
+name: Validate scoped PR review regressions
+on:
+  push:
+    branches: [validate/review-regressions-1392-1403-1407-20261209]
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+env:
+  BASE: cb45f4302c6998cee1a6786f8fd3c3a6fd2249f8
+jobs:
+  file_regressions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - pr: "1392"
+            source: c0576176162986ca461b0cedb17d470061834288
+            tree: 12a4df95b2bace5842f625e9604dcd63082b37df
+            parent: b97ff47df5dbe2da9c225e840234d227b9f3ed4f
+          - pr: "1403"
+            source: c94662f5669cb78b2b9d44a2d18fc62b4243a6fb
+            tree: af9814cfc8e60a79bb34403350d50ccc74fb6720
+            parent: 45c40e0cd61af888680edcf547ed709b314bf95b
+    env:
+      REVIEW_PR: ${{ matrix.pr }}
+      SOURCE_HEAD: ${{ matrix.source }}
+      SOURCE_TREE: ${{ matrix.tree }}
+      SOURCE_PARENT: ${{ matrix.parent }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Select exact source and check base ancestry
+        run: |
+          git show "$GITHUB_SHA:.github/validation/review-regressions.py" > "$RUNNER_TEMP/review-regressions.py"
+          git checkout --detach "$SOURCE_HEAD"
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
+          test "$(git rev-parse HEAD^)" = "$SOURCE_PARENT"
+          git merge-base --is-ancestor "$BASE" HEAD
+          test "$(git merge-base "$BASE" HEAD)" = "$BASE"
+          test -z "$(git status --porcelain)"
+      - uses: ./.github/actions/setup
+      - name: Recheck exact source after the original setup
+        run: |
+          test "$BASE" = "cb45f4302c6998cee1a6786f8fd3c3a6fd2249f8"
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
+          git diff --exit-code
+      - name: Focused regression and exact counterexample
+        run: python "$RUNNER_TEMP/review-regressions.py"
+      - name: Original full PR fast-check plan
+        run: |
+          make check BASE="$BASE" 2>&1 | tee "$RUNNER_TEMP/make-check-$REVIEW_PR.log"
+      - name: Original repository gate
+        run: |
+          make check-repository-gate BASE="$BASE" 2>&1 | tee "$RUNNER_TEMP/repository-gate-$REVIEW_PR.log"
+      - name: Original hooks and final source identity
+        run: |
+          pnpm prepare
+          git config user.name Afloat
+          git config user.email ShuffleMonkey@163.com
+          test "$(git config core.hooksPath)" = ".husky/_"
+          git diff --exit-code
+          test -z "$(git status --porcelain)"
+          message="$(git log -1 --format=%B "$SOURCE_HEAD")"
+          git reset --soft "$SOURCE_PARENT"
+          git commit -m "$message"
+          test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
+          test "$(git rev-parse HEAD^)" = "$SOURCE_PARENT"
+          test -z "$(git status --porcelain)"
+          git log -1 --format='Original hooks receipt: %H tree=%T parent=%P author=%an <%ae>'
+          git checkout --detach "$SOURCE_HEAD"
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
+          test -z "$(git status --porcelain)"
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: review-regression-${{ env.REVIEW_PR }}
+          path: |
+            ${{ runner.temp }}/review-proof-${{ env.REVIEW_PR }}/
+            ${{ runner.temp }}/make-check-${{ env.REVIEW_PR }}.log
+            ${{ runner.temp }}/repository-gate-${{ env.REVIEW_PR }}.log
+            ${{ runner.temp }}/postgres-gate-${{ env.REVIEW_PR }}.log
+          retention-days: 7
+
+  postgres_regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    services:
+      postgres:
+        image: pgvector/pgvector:0.8.6-pg17-bookworm@sha256:cf134a767f474095eeba57e0117be8e568e011a63f33fbf252f14c9b760f8e6f
+        env:
+          POSTGRES_DB: postgres
+          POSTGRES_USER: teamhub
+          POSTGRES_PASSWORD: teamhub
+        ports:
+          - 5432:5432
+        options: >-
+          --tmpfs /var/lib/postgresql/data
+          --health-cmd "pg_isready -h 127.0.0.1 -U teamhub -d postgres"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
+    env:
+      REVIEW_PR: "1407"
+      SOURCE_HEAD: 1ed074bba902497a1b3b73c5101202689e8dafd9
+      SOURCE_TREE: f334927ba27acec80303ee10f39d38c9aa6ab3fc
+      SOURCE_PARENT: d6355b653c8a7439285fc7104b59f4e4296dcc27
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Select exact source and check base ancestry
+        run: |
+          git show "$GITHUB_SHA:.github/validation/review-regressions.py" > "$RUNNER_TEMP/review-regressions.py"
+          git checkout --detach "$SOURCE_HEAD"
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
+          test "$(git rev-parse HEAD^)" = "$SOURCE_PARENT"
+          git merge-base --is-ancestor "$BASE" HEAD
+          test "$(git merge-base "$BASE" HEAD)" = "$BASE"
+          test -z "$(git status --porcelain)"
+      - uses: ./.github/actions/setup
+      - name: Recheck exact source after the original setup
+        run: |
+          test "$BASE" = "cb45f4302c6998cee1a6786f8fd3c3a6fd2249f8"
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
+          git diff --exit-code
+      - name: Create and migrate the official PostgreSQL test databases
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+          MEMORY_CHUNK_TEST_DATABASE_URL: postgres://teamhub:teamhub@127.0.0.1:5432/memory_chunk_test?sslmode=disable
+          MEMORY_SOURCE_TEST_DATABASE_URL: postgres://teamhub:teamhub@127.0.0.1:5432/memory_source_test?sslmode=disable
+        run: |
+          docker exec -i "$POSTGRES_CONTAINER" psql -U teamhub -d postgres -v ON_ERROR_STOP=1 <<'SQL'
+          create database memory_chunk_test;
+          create database memory_source_test;
+          SQL
+          (cd apps/teamhub && TEAMHUB_DATABASE_URL="$MEMORY_CHUNK_TEST_DATABASE_URL" go run ./cmd/migrate)
+          (cd apps/teamhub && TEAMHUB_DATABASE_URL="$MEMORY_SOURCE_TEST_DATABASE_URL" go run ./cmd/migrate)
+      - name: Real PostgreSQL regression and exact current-date counterexample
+        env:
+          MEMORY_CHUNK_TEST_DATABASE_URL: postgres://teamhub:teamhub@127.0.0.1:5432/memory_chunk_test?sslmode=disable
+        run: python "$RUNNER_TEMP/review-regressions.py"
+      - name: Original PostgreSQL integration gate
+        env:
+          MEMORY_CHUNK_TEST_DATABASE_URL: postgres://teamhub:teamhub@127.0.0.1:5432/memory_chunk_test?sslmode=disable
+          MEMORY_SOURCE_TEST_DATABASE_URL: postgres://teamhub:teamhub@127.0.0.1:5432/memory_source_test?sslmode=disable
+        run: |
+          make check-node-services-postgres 2>&1 | tee "$RUNNER_TEMP/postgres-gate-$REVIEW_PR.log"
+      - name: Original full PR fast-check plan
+        run: |
+          make check BASE="$BASE" 2>&1 | tee "$RUNNER_TEMP/make-check-$REVIEW_PR.log"
+      - name: Original repository gate
+        run: |
+          make check-repository-gate BASE="$BASE" 2>&1 | tee "$RUNNER_TEMP/repository-gate-$REVIEW_PR.log"
+      - name: Original hooks and final source identity
+        run: |
+          pnpm prepare
+          git config user.name Afloat
+          git config user.email ShuffleMonkey@163.com
+          test "$(git config core.hooksPath)" = ".husky/_"
+          git diff --exit-code
+          test -z "$(git status --porcelain)"
+          message="$(git log -1 --format=%B "$SOURCE_HEAD")"
+          git reset --soft "$SOURCE_PARENT"
+          git commit -m "$message"
+          test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
+          test "$(git rev-parse HEAD^)" = "$SOURCE_PARENT"
+          test -z "$(git status --porcelain)"
+          git log -1 --format='Original hooks receipt: %H tree=%T parent=%P author=%an <%ae>'
+          git checkout --detach "$SOURCE_HEAD"
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
+          test -z "$(git status --porcelain)"
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: review-regression-${{ env.REVIEW_PR }}
+          path: |
+            ${{ runner.temp }}/review-proof-${{ env.REVIEW_PR }}/
+            ${{ runner.temp }}/make-check-${{ env.REVIEW_PR }}.log
+            ${{ runner.temp }}/repository-gate-${{ env.REVIEW_PR }}.log
+            ${{ runner.temp }}/postgres-gate-${{ env.REVIEW_PR }}.log
+          retention-days: 7
