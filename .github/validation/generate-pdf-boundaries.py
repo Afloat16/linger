@@ -1,11 +1,14 @@
 from pathlib import Path
 from reportlab.pdfgen import canvas
 from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase import pdfdoc
 from reportlab.pdfbase.cidfonts import UnicodeCIDFont
 from reportlab.pdfbase.ttfonts import TTFont
 
 out = Path(__file__).parent / "text-boundaries.pdf"
 c = canvas.Canvas(str(out), invariant=1, pageCompression=0, pagesize=(612, 792))
+# Keep embedded font bytes ASCII without changing any decoded PDF stream.
+c._doc.defaultStreamFilters = [pdfdoc.PDFBase85Encode]
 c.setTitle("PDF text boundary regression cases")
 
 def form(name, text, font="Helvetica", size=12):

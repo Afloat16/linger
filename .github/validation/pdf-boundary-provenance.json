@@ -1,18 +1,24 @@
 {
-  "candidate": "e70298453e5114a798b788381bfd37e796ca66ae",
+  "candidate": "9374baad21b1aed7f6d61a455f25017e735c8e27",
   "generator": "ReportLab Canvas",
   "reportlab_version": "4.4.9",
   "parameters": {
     "invariant": 1,
     "pageCompression": 0,
-    "pagesize": [612, 792],
-    "superscript_text_rise": 20
+    "pagesize": [
+      612,
+      792
+    ],
+    "superscript_text_rise": 20,
+    "defaultStreamFilters": [
+      "ASCII85Decode"
+    ]
   },
   "fixture": {
     "path": "text-boundaries.pdf",
-    "bytes": 90617,
-    "sha256": "b9f22509a72d2d3a24332f3a1b1ff2693563678a041d9ee1cef7e5e106fddf0f",
-    "git_blob": "dbc48e7c9e6d0c467b139c59bf7fc081d938e9e0"
+    "bytes": 110368,
+    "sha256": "2d713b08e1d4d45eb7c3ec70132b9fdf6f0213e11682e9fb1449c87f91cbaabb",
+    "git_blob": "35cb32ae552f5852710e76a1fa0ad30373169730"
   },
   "embedded_font_inputs": [
     {
@@ -37,5 +43,18 @@
     "m2X",
     "ABCD",
     "\u05d0\u05d1"
-  ]
+  ],
+  "equivalence": {
+    "original_candidate": "e70298453e5114a798b788381bfd37e796ca66ae",
+    "original_pdf_sha256": "b9f22509a72d2d3a24332f3a1b1ff2693563678a041d9ee1cef7e5e106fddf0f",
+    "decoded_streams_equal": 25,
+    "unchanged_non_stream_objects": 23,
+    "pdfjs_all_items_styles_and_outputs_equal": true,
+    "pages": 11,
+    "records": [
+      "ascii85-equivalence.json",
+      "original-pdfjs-items.jsonl",
+      "ascii85-pdfjs-items.jsonl"
+    ]
+  }
 }

@@ -1,4 +1,4 @@
-name: Validate PDF text boundaries
+name: Finish PDF boundary verification and original gates
 on:
   push:
     branches: [validate/pdf-text-boundaries-1412-20261209]
@@ -9,62 +9,67 @@ defaults:
     shell: bash
 env:
   BASE: cb45f4302c6998cee1a6786f8fd3c3a6fd2249f8
-  CANDIDATE: e70298453e5114a798b788381bfd37e796ca66ae
+  SOURCE_HEAD: 9374baad21b1aed7f6d61a455f25017e735c8e27
+  SOURCE_TREE: 2e0c4db31edabf79b63341f60af1cb58589eb18d
   PREVIOUS: 0b39c4273bfc5b2e6ceeabd0d065f115e4d9ba27
+  TESTED_SOURCE: e70298453e5114a798b788381bfd37e796ca66ae
 jobs:
-  pdf_boundaries:
-    name: ${{ matrix.mode }} actual PDF boundaries
+  remaining_original_checks:
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - mode: before
-            source: 0b39c4273bfc5b2e6ceeabd0d065f115e4d9ba27
-            tree: bb8fa914c682db4e72f542eb5719c69ab4e27ec4
-          - mode: after
-            source: e70298453e5114a798b788381bfd37e796ca66ae
-            tree: 45bbc020106db4ff99d714997f9459bafa610491
-    env:
-      MODE: ${{ matrix.mode }}
-      SOURCE_HEAD: ${{ matrix.source }}
-      SOURCE_TREE: ${{ matrix.tree }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Select immutable source and check full PR scope
+      - name: Select exact candidate and preserve validation evidence
         id: source
         run: |
-          git show "$GITHUB_SHA:.github/validation/generate-pdf-boundaries.py" > "$RUNNER_TEMP/generate-pdf-boundaries.py"
-          git show "$GITHUB_SHA:.github/validation/pdf-boundary-provenance.json" > "$RUNNER_TEMP/pdf-boundary-provenance.json"
+          for file in generate-pdf-boundaries.py pdf-boundary-provenance.json expected-go-diagnostics.json verify-computer-diagnostics.py ascii85-equivalence.json verify-ascii85-equivalence.py original-pdfjs-items.jsonl ascii85-pdfjs-items.jsonl before-original-12-cases.json before-independent-verification.json verify-recorded-before.py; do
+            git show "$GITHUB_SHA:.github/validation/$file" > "$RUNNER_TEMP/$file"
+          done
           git checkout --detach "$SOURCE_HEAD"
           test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
           test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
+          test "$(git rev-parse HEAD^)" = "$PREVIOUS"
           git merge-base --is-ancestor "$BASE" HEAD
           test "$(git merge-base "$BASE" HEAD)" = "$BASE"
           test -z "$(git status --porcelain)"
           python - <<'PY'
-          import json, os, subprocess
+          import hashlib, json, os, subprocess
+          from pathlib import Path
           def paths(base):
               return sorted(subprocess.check_output(["git", "diff", "--name-only", base, "HEAD"], text=True).splitlines())
-          expected = [
+          expected = sorted([
               "apps/node-services/src/document-normalizer/README.md",
               "apps/node-services/src/document-normalizer/document-pdf-extract.ts",
               "apps/node-services/tests/document-normalizer/document-pdf-inline-styles.test.ts",
               "apps/node-services/tests/document-normalizer/fixtures/inline-styles.pdf",
+              "apps/node-services/tests/document-normalizer/fixtures/text-boundaries.pdf",
+          ])
+          assert paths(os.environ["BASE"]) == expected
+          assert paths(os.environ["PREVIOUS"]) == [p for p in expected if not p.endswith("/inline-styles.pdf")]
+          assert paths(os.environ["TESTED_SOURCE"]) == [expected[-1]]
+          raw = Path(expected[-1]).read_bytes()
+          assert hashlib.sha256(raw).hexdigest() == "2d713b08e1d4d45eb7c3ec70132b9fdf6f0213e11682e9fb1449c87f91cbaabb"
+          assert raw.split(b"\n", 2)[2].isascii()
+          inputs = [
+              "apps/computer/local-daemon", "apps/teamhub/Makefile",
+              "apps/teamhub/.golangci.doc-comments.yml", "apps/teamhub/go.mod",
+              "apps/teamhub/go.sum", ".golangci.yml", "Makefile", ".node-version",
+              ".github/actions/setup/action.yml", "apps/computer/run-test.sh",
           ]
-          if os.environ["MODE"] == "after":
-              expected.append("apps/node-services/tests/document-normalizer/fixtures/text-boundaries.pdf")
-              assert subprocess.check_output(["git", "rev-parse", "HEAD^"], text=True).strip() == os.environ["PREVIOUS"]
-              assert paths(os.environ["PREVIOUS"]) == sorted(p for p in expected if not p.endswith("/inline-styles.pdf"))
-          assert paths(os.environ["BASE"]) == sorted(expected)
-          print(json.dumps({"source": os.environ["SOURCE_HEAD"], "tree": os.environ["SOURCE_TREE"], "fullPrFiles": sorted(expected)}))
+          unchanged = []
+          for path in inputs:
+              old = subprocess.check_output(["git", "rev-parse", os.environ["BASE"] + ":" + path], text=True).strip()
+              new = subprocess.check_output(["git", "rev-parse", "HEAD:" + path], text=True).strip()
+              assert old == new, path
+              unchanged.append({"path": path, "base_and_candidate": new})
+          print(json.dumps({"source": os.environ["SOURCE_HEAD"], "tree": os.environ["SOURCE_TREE"], "fullPrFiles": expected, "unchanged_base_go_inputs": unchanged}, indent=2))
           PY
       - uses: ./.github/actions/setup
-      - name: Verify source after original toolchain setup
+      - name: Check original setup and gate selection
+        id: identity
         run: |
           test "$BASE" = "cb45f4302c6998cee1a6786f8fd3c3a6fd2249f8"
           test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
@@ -72,57 +77,53 @@ jobs:
           test -z "$(git status --porcelain)"
           node --version
           pnpm --version
+          test "$(go env GOVERSION)" = "go1.26.5"
+          node scripts/check-plan.mjs --base "$BASE"
           pnpm --filter @linger/node-services exec node --input-type=module -e "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url); console.log('Actual PDF.js:', require('pdfjs-dist/package.json').version)"
-      - name: Exercise actual normalization with the same real PDF cases
-        id: focused
+      - name: Original twelve actual PDF normalization cases
+        if: ${{ !cancelled() && steps.identity.outcome == 'success' }}
         run: |
-          if [ "$MODE" = before ]; then
-            git show "$CANDIDATE:apps/node-services/tests/document-normalizer/document-pdf-inline-styles.test.ts" > apps/node-services/tests/document-normalizer/document-pdf-inline-styles.test.ts
-            git show "$CANDIDATE:apps/node-services/tests/document-normalizer/fixtures/text-boundaries.pdf" > apps/node-services/tests/document-normalizer/fixtures/text-boundaries.pdf
-          fi
-          trap 'git restore --source="$SOURCE_HEAD" -- apps/node-services/tests/document-normalizer/document-pdf-inline-styles.test.ts; if [ "$MODE" = before ]; then rm -f apps/node-services/tests/document-normalizer/fixtures/text-boundaries.pdf; fi' EXIT
-          set +e
-          pnpm --filter @linger/node-services exec vitest run tests/document-normalizer/document-pdf-inline-styles.test.ts --reporter=verbose --reporter=json --outputFile.json="$RUNNER_TEMP/pdf-boundaries-$MODE.json" 2>&1 | tee "$RUNNER_TEMP/pdf-boundaries-$MODE.log"
-          status=${PIPESTATUS[0]}
-          set -e
-          export FOCUSED_STATUS="$status"
+          pnpm --filter @linger/node-services exec vitest run tests/document-normalizer/document-pdf-inline-styles.test.ts --reporter=verbose --reporter=json --outputFile.json="$RUNNER_TEMP/pdf-boundaries-after.json" 2>&1 | tee "$RUNNER_TEMP/pdf-boundaries-after.log"
           python - <<'PY'
           import json, os
           from pathlib import Path
-          report = json.loads((Path(os.environ["RUNNER_TEMP"]) / ("pdf-boundaries-" + os.environ["MODE"] + ".json")).read_text())
-          cases = [case for suite in report["testResults"] for case in suite["assertionResults"]]
-          failures = [case for case in cases if case["status"] == "failed"]
-          passing = [case for case in cases if case["status"] == "passed"]
-          print(json.dumps({"source": os.environ["SOURCE_HEAD"], "mode": os.environ["MODE"], "exit": os.environ["FOCUSED_STATUS"], "total": len(cases), "failed": [{"title": c["title"], "messages": c["failureMessages"]} for c in failures], "passed": [c["title"] for c in passing]}))
-          assert len(cases) == report["numTotalTests"] == 12, report
-          assert len(cases) == len(failures) + len(passing), report
-          expected = {
-              "preserves 'separate Form XObject lines'": "Header lineBody line",
-              "preserves 'separate Form XObject columns'": "LeftBoxRightBox",
-              "preserves 'a transformed Form XObject after page text'": "See diagramFigure label",
-              "preserves 'backward same-line placement'": "$1,250.00Total",
-              "preserves 'a tight line break after a larger font'": "TitleBody text",
-              "preserves 'rotated Form XObject boundaries'": "RotatedwordsNext line",
-          }
-          if os.environ["MODE"] == "before":
-              assert os.environ["FOCUSED_STATUS"] == "1"
-              assert len(failures) == 6 and len(passing) == 6, report
-              assert {c["title"] for c in failures} == set(expected), report
-              for case in failures:
-                  messages = "\n".join(case["failureMessages"])
-                  assert "AssertionError: expected" in messages and expected[case["title"]] in messages, case
-          else:
-              assert os.environ["FOCUSED_STATUS"] == "0" and report["success"] is True
-              assert not failures and len(passing) == 12, report
+          report = json.loads((Path(os.environ["RUNNER_TEMP"]) / "pdf-boundaries-after.json").read_text())
+          cases = [c for s in report["testResults"] for c in s["assertionResults"]]
+          assert report["success"] is True and report["numTotalTests"] == len(cases) == 12
+          assert all(c["status"] == "passed" for c in cases)
+          print(json.dumps({"source": os.environ["SOURCE_HEAD"], "total": len(cases), "passed": [c["title"] for c in cases]}))
           PY
-      - name: Original full PR fast-check plan
-        if: matrix.mode == 'after'
-        run: make check BASE="$BASE" 2>&1 | tee "$RUNNER_TEMP/pdf-boundaries-make-check.log"
-      - name: Original repository gate
-        if: always() && !cancelled() && matrix.mode == 'after' && steps.focused.outcome == 'success'
-        run: make check-repository-gate BASE="$BASE" 2>&1 | tee "$RUNNER_TEMP/pdf-boundaries-repository-gate.log"
+      - name: Original computer gate including the previously interrupted test
+        if: ${{ !cancelled() && steps.identity.outcome == 'success' }}
+        run: |
+          set +e
+          make check-computer 2>&1 | tee "$RUNNER_TEMP/computer-original.log"
+          status=${PIPESTATUS[0]}
+          set -e
+          printf '%s\n' "$status" > "$RUNNER_TEMP/computer-original.status"
+          exit "$status"
+      - name: Identify any exact preexisting Go lint diagnostics without masking the gate
+        if: ${{ !cancelled() && steps.identity.outcome == 'success' }}
+        run: python "$RUNNER_TEMP/verify-computer-diagnostics.py"
+      - name: Original changed Go declaration comment lint
+        if: ${{ !cancelled() && steps.identity.outcome == 'success' }}
+        run: |
+          test "$(go env GOVERSION)" = "go1.26.5"
+          make -C apps/teamhub .tools/bin/golangci-lint-v2.8.0-go1.26.5
+          root="$PWD"
+          (cd apps/computer/local-daemon && "$root/apps/teamhub/.tools/bin/golangci-lint-v2.8.0-go1.26.5" run --allow-parallel-runners --config "$root/apps/teamhub/.golangci.doc-comments.yml" --new-from-rev="$BASE" ./...) 2>&1 | tee "$RUNNER_TEMP/doc-comments.log"
+      - name: Original remaining Go and Python computer gate
+        if: ${{ !cancelled() && steps.identity.outcome == 'success' }}
+        run: make check-computer-go 2>&1 | tee "$RUNNER_TEMP/computer-go.log"
+      - name: Original remaining real Go daemon process regression
+        if: ${{ !cancelled() && steps.identity.outcome == 'success' }}
+        run: |
+          LINGER_GO_LOCAL_DAEMON_TEST=1 bash "$PWD/apps/computer/run-test.sh" pnpm --filter @linger/node-services exec vitest run --project agent tests/agent/runner-gateway/go-local-daemon-process.test.ts --maxWorkers=2 2>&1 | tee "$RUNNER_TEMP/go-process.log"
+      - name: Original repository gate on the full PR
+        if: ${{ !cancelled() && steps.identity.outcome == 'success' }}
+        run: make check-repository-gate BASE="$BASE" 2>&1 | tee "$RUNNER_TEMP/repository-gate.log"
       - name: Original hooks and final source identity
-        if: always() && !cancelled() && matrix.mode == 'after' && steps.focused.outcome == 'success'
+        if: ${{ !cancelled() && steps.identity.outcome == 'success' }}
         run: |
           pnpm prepare
           git config user.name Afloat
@@ -131,14 +132,14 @@ jobs:
           test -z "$(git status --porcelain)"
           message="$(git log -1 --format=%B "$SOURCE_HEAD")"
           git reset --soft "$PREVIOUS"
-          git commit -m "$message" | tee "$RUNNER_TEMP/pdf-boundaries-hooks.log"
+          git commit -m "$message"
           test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
           test "$(git rev-parse HEAD^)" = "$PREVIOUS"
           test -z "$(git status --porcelain)"
-          git log -1 --format='Original hooks receipt: %H tree=%T parent=%P author=%an <%ae>'
+          git log -1 --format='Original hooks receipt: %H tree=%T parent=%P author=%an <%ae>' | tee "$RUNNER_TEMP/hooks.log"
           git checkout --detach "$SOURCE_HEAD"
       - name: Verify unchanged exact source
-        if: always() && !cancelled() && steps.source.outcome == 'success'
+        if: ${{ !cancelled() && steps.source.outcome == 'success' }}
         run: |
           test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
           test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
@@ -146,10 +147,26 @@ jobs:
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: pdf-text-boundaries-${{ matrix.mode }}
+          name: pdf-boundaries-final-source-and-gates
           retention-days: 7
           path: |
             ${{ runner.temp }}/pdf-boundaries-*.json
             ${{ runner.temp }}/pdf-boundaries-*.log
+            ${{ runner.temp }}/computer-original.*
+            ${{ runner.temp }}/computer-original-diagnostics.json
+            ${{ runner.temp }}/computer-go.log
+            ${{ runner.temp }}/doc-comments.log
+            ${{ runner.temp }}/go-process.log
+            ${{ runner.temp }}/repository-gate.log
+            ${{ runner.temp }}/hooks.log
             ${{ runner.temp }}/generate-pdf-boundaries.py
             ${{ runner.temp }}/pdf-boundary-provenance.json
+            ${{ runner.temp }}/expected-go-diagnostics.json
+            ${{ runner.temp }}/verify-computer-diagnostics.py
+            ${{ runner.temp }}/ascii85-equivalence.json
+            ${{ runner.temp }}/verify-ascii85-equivalence.py
+            ${{ runner.temp }}/original-pdfjs-items.jsonl
+            ${{ runner.temp }}/ascii85-pdfjs-items.jsonl
+            ${{ runner.temp }}/before-original-12-cases.json
+            ${{ runner.temp }}/before-independent-verification.json
+            ${{ runner.temp }}/verify-recorded-before.py

@@ -1,0 +1,24 @@
+{
+  "source": "0b39c4273bfc5b2e6ceeabd0d065f115e4d9ba27",
+  "job": "https://github.com/Afloat16/linger/actions/runs/48313622789/job/148337044600",
+  "raw_report_sha256": "8be82ba4db042fe61540d1d89e78b5124d725bb240ee95a85132e79b7ae522af",
+  "verified": true,
+  "failed_exactly": [
+    "preserves 'separate Form XObject lines'",
+    "preserves 'separate Form XObject columns'",
+    "preserves 'a transformed Form XObject after page\u2026'",
+    "preserves 'backward same-line placement'",
+    "preserves 'a tight line break after a larger font'",
+    "preserves 'rotated Form XObject boundaries'"
+  ],
+  "passed_exactly": [
+    "preserves 'adjacent Form XObject font fragments'",
+    "preserves 'adjacent right-to-left font fragments'",
+    "preserves 'inline superscript font fragments'",
+    "preserves 'overlapping kerning across fonts'",
+    "preserves 'vertical font fragments'",
+    "preserves words and word separators across PDF font changes"
+  ],
+  "total": 12,
+  "note": "Revalidated the existing job's original printed JSON; no test execution was repeated. One original wrapper key omitted Vitest's ellipsis in a displayed test title."
+}
