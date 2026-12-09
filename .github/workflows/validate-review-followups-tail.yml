@@ -1,0 +1,112 @@
+name: Finish original review follow-up gates
+on:
+  push:
+    branches: [validate/review-followups-tail-1395-1400-1401-20261209]
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+env:
+  BASE: cb45f4302c6998cee1a6786f8fd3c3a6fd2249f8
+jobs:
+  remaining_original_checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - pr: "1395"
+            source: a6805ccd0dacb9aee593634439bddf1feecdc88f
+            tree: bdb4bb639012bc6775ffa2818c1b64468e0b6d7a
+            parent: cd749543ff7e257f905dd1d65f1aea3d2054a77c
+          - pr: "1400"
+            source: d5530673ea876f3dee0d9e2d115b927329e1df8f
+            tree: fc4b49cec48cd27e58804294e595819d0a4e33a6
+            parent: f3b14dc2868904e6268899f8a772acaddcace580
+          - pr: "1401"
+            source: 3cfafdf9b0661605dd2c320f8882b9176b7d56a7
+            tree: 54eacb0dd2e358be1e6ed25b969ae5041fe6d06d
+            parent: a8976802eb76cbd68578915ba78468fe8a9b6955
+    env:
+      REVIEW_PR: ${{ matrix.pr }}
+      SOURCE_HEAD: ${{ matrix.source }}
+      SOURCE_TREE: ${{ matrix.tree }}
+      SOURCE_PARENT: ${{ matrix.parent }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Select the unchanged exact candidate
+        run: |
+          git checkout --detach "$SOURCE_HEAD"
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
+          test "$(git rev-parse HEAD^)" = "$SOURCE_PARENT"
+          git merge-base --is-ancestor "$BASE" HEAD
+          test "$(git merge-base "$BASE" HEAD)" = "$BASE"
+          test -z "$(git status --porcelain)"
+      - uses: ./.github/actions/setup
+      - name: Recheck original setup and source identity
+        id: identity
+        run: |
+          test "$BASE" = "cb45f4302c6998cee1a6786f8fd3c3a6fd2249f8"
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
+          git diff --exit-code
+          for source_path in apps/computer/local-daemon .golangci.yml apps/teamhub/Makefile apps/teamhub/.golangci.doc-comments.yml .github/actions/setup/action.yml .node-version; do
+            test "$(git rev-parse "$BASE:$source_path")" = "$(git rev-parse "$SOURCE_HEAD:$source_path")"
+          done
+          node scripts/check-plan.mjs --base "$BASE"
+      - name: Original changed Go declaration comment lint
+        if: ${{ !cancelled() && steps.identity.outcome == 'success' }}
+        run: |
+          test "$(go env GOVERSION)" = "go1.26.5"
+          make -C apps/teamhub .tools/bin/golangci-lint-v2.8.0-go1.26.5
+          root="$PWD"
+          (cd apps/computer/local-daemon && "$root/apps/teamhub/.tools/bin/golangci-lint-v2.8.0-go1.26.5" run --allow-parallel-runners --config "$root/apps/teamhub/.golangci.doc-comments.yml" --new-from-rev="$BASE" ./...) 2>&1 | tee "$RUNNER_TEMP/doc-comments-$REVIEW_PR.log"
+      - name: Original remaining Go and Python computer gate
+        if: ${{ !cancelled() && steps.identity.outcome == 'success' }}
+        run: |
+          make check-computer-go 2>&1 | tee "$RUNNER_TEMP/computer-go-$REVIEW_PR.log"
+      - name: Original remaining real Go daemon process regression
+        if: ${{ !cancelled() && steps.identity.outcome == 'success' }}
+        run: |
+          LINGER_GO_LOCAL_DAEMON_TEST=1 bash "$PWD/apps/computer/run-test.sh" pnpm --filter @linger/node-services exec vitest run --project agent tests/agent/runner-gateway/go-local-daemon-process.test.ts --maxWorkers=2 2>&1 | tee "$RUNNER_TEMP/go-process-$REVIEW_PR.log"
+      - name: Original repository gate
+        if: ${{ !cancelled() && steps.identity.outcome == 'success' }}
+        run: |
+          make check-repository-gate BASE="$BASE" 2>&1 | tee "$RUNNER_TEMP/repository-gate-$REVIEW_PR.log"
+      - name: Original hooks and final source identity
+        if: ${{ !cancelled() && steps.identity.outcome == 'success' }}
+        run: |
+          pnpm prepare
+          git config user.name Afloat
+          git config user.email ShuffleMonkey@163.com
+          test "$(git config core.hooksPath)" = ".husky/_"
+          git diff --exit-code
+          test -z "$(git status --porcelain)"
+          message="$(git log -1 --format=%B "$SOURCE_HEAD")"
+          git reset --soft "$SOURCE_PARENT"
+          git commit -m "$message"
+          test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
+          test "$(git rev-parse HEAD^)" = "$SOURCE_PARENT"
+          test -z "$(git status --porcelain)"
+          git log -1 --format='Original hooks receipt: %H tree=%T parent=%P author=%an <%ae>' | tee "$RUNNER_TEMP/hooks-$REVIEW_PR.log"
+          git checkout --detach "$SOURCE_HEAD"
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
+          test -z "$(git status --porcelain)"
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: remaining-original-checks-${{ env.REVIEW_PR }}
+          path: |
+            ${{ runner.temp }}/doc-comments-${{ env.REVIEW_PR }}.log
+            ${{ runner.temp }}/computer-go-${{ env.REVIEW_PR }}.log
+            ${{ runner.temp }}/go-process-${{ env.REVIEW_PR }}.log
+            ${{ runner.temp }}/repository-gate-${{ env.REVIEW_PR }}.log
+            ${{ runner.temp }}/hooks-${{ env.REVIEW_PR }}.log
+          retention-days: 7
