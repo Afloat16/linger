@@ -5,7 +5,7 @@ import path from "node:path";
 import type postgres from "postgres";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { agentMemoryRoot } from "../../src/memory/paths.js";
+import { agentMemoryRoot, agentWorkspaceRoot } from "../../src/memory/paths.js";
 import type { RawSource } from "../../src/memory/search/source-store.js";
 import type { AnotherMeSubject } from "../../src/memory/types.js";
 import { readIndexedWiki, WikiIndex } from "../../src/memory/wiki-index.js";
@@ -355,6 +355,55 @@ describe("Daily and Weekly reports in the one index", () => {
       wikiIndex.indexHold = () => false;
       await wikiIndex.indexReports("agent_a", "daily");
       expect(index.chunks.indexDatabaseSource).toHaveBeenCalledOnce();
+    } finally {
+      await wikiIndex.close();
+    }
+  });
+
+  it("keeps reconciling reports when one subject's Wiki projection cannot be written", async () => {
+    const root = await dataRoot();
+    for (const agent of ["agent_a", "agent_b"]) {
+      const daily = path.join(agentMemoryRoot(root, agent), "timeline/daily");
+      await fs.mkdir(daily, { recursive: true });
+      await fs.writeFile(
+        path.join(daily, "2026-09-01.md"),
+        `# ${agent}\n\nA.\n`,
+      );
+    }
+    const blockedState = path.join(
+      agentWorkspaceRoot(root, "agent_a"),
+      "memory-state",
+    );
+    await fs.writeFile(
+      blockedState,
+      "The projection directory is unavailable.",
+    );
+    const index = memoryIndex();
+    const wikiIndex = new WikiIndex(
+      index.chunks,
+      root,
+      publishedWiki().access,
+      index.sql,
+      async () => [subject("agent_a"), subject("agent_b", "owner_b")],
+    );
+    try {
+      await wikiIndex.reconcile();
+      expect(
+        [...index.held.values()]
+          .map(({ source }) => source.identity.agent_id)
+          .sort(),
+      ).toEqual(["agent_a", "agent_b"]);
+      await fs.rm(blockedState);
+      await wikiIndex.reconcile();
+      expect(
+        JSON.parse(
+          await fs.readFile(
+            path.join(blockedState, "wiki-file-paths.json"),
+            "utf8",
+          ),
+        ),
+      ).toEqual({});
+      expect(index.held.size).toBe(2);
     } finally {
       await wikiIndex.close();
     }
