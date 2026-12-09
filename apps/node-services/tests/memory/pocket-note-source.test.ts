@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { agentWorkspaceRoot } from "../../src/memory/paths.js";
 import { stagePocketNote } from "../../src/memory/pocket-note-source.js";
 import { listRawSourcesForAgent } from "../../src/memory/search/source-store.js";
+import { MemoryChunkIndex } from "../../src/memory/chunk-index.js";
 
 const date = "2026-10-01";
 const subject = {
@@ -87,6 +88,12 @@ describe("Pocket Note Raw source", () => {
       }),
     ).resolves.toBe(false);
     expect(await fs.readFile(anchor, "utf8")).toContain("keep me");
+    expect(
+      await listRawSourcesForAgent(
+        agentWorkspaceRoot(root, subject.agentManagementId),
+        subject.agentManagementId,
+      ),
+    ).toHaveLength(1);
     expect(stderr).toHaveBeenCalledWith(
       expect.stringContaining("memory.pocket_note_skipped"),
     );
@@ -98,5 +105,59 @@ describe("Pocket Note Raw source", () => {
     await expect(
       stagePocketNote(root, subject, date, async () => "   "),
     ).resolves.toBe(false);
+  });
+
+  it.each([undefined, "   "])(
+    "does not leave an unindexable Raw projection after withdrawal (%j)",
+    async (empty) => {
+      await stagePocketNote(root, subject, date, async () => "old draft");
+      await stagePocketNote(root, subject, date, async () => empty);
+
+      const sql = vi.fn().mockResolvedValue([]);
+      const index = new MemoryChunkIndex({ dataRoot: root, sql: sql as never });
+      try {
+        await expect(
+          index.syncRawSources(subject.agentManagementId),
+        ).resolves.toBe(0);
+        expect(
+          await listRawSourcesForAgent(
+            agentWorkspaceRoot(root, subject.agentManagementId),
+            subject.agentManagementId,
+          ),
+        ).toEqual([]);
+      } finally {
+        await index.close();
+      }
+    },
+  );
+
+  it("withdraws only the selected local note projection", async () => {
+    const otherDate = "2026-09-30";
+    const otherSubject = {
+      ...subject,
+      agentManagementId: "agent_bob",
+      memorySubjectKey: "agent_bob",
+      representedHumanActorId: "actor_bob",
+    };
+    await stagePocketNote(root, subject, date, async () => "old draft");
+    await stagePocketNote(root, subject, otherDate, async () => "past note");
+    await stagePocketNote(root, otherSubject, date, async () => "other owner");
+
+    await stagePocketNote(root, subject, date, async () => undefined);
+
+    expect(
+      (
+        await listRawSourcesForAgent(
+          agentWorkspaceRoot(root, subject.agentManagementId),
+          subject.agentManagementId,
+        )
+      ).map((source) => source.date),
+    ).toEqual([otherDate]);
+    expect(
+      await listRawSourcesForAgent(
+        agentWorkspaceRoot(root, otherSubject.agentManagementId),
+        otherSubject.agentManagementId,
+      ),
+    ).toHaveLength(1);
   });
 });
