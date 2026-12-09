@@ -1,3 +1,4 @@
+import { createJsonLogger } from "@linger/service-kit/node";
 import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
 import os from "node:os";
@@ -6,6 +7,10 @@ import type postgres from "postgres";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { agentMemoryRoot, agentWorkspaceRoot } from "../../src/memory/paths.js";
+import {
+  memoryLogger,
+  setMemoryLogger,
+} from "../../src/memory/run-telemetry.js";
 import type { RawSource } from "../../src/memory/search/source-store.js";
 import type { AnotherMeSubject } from "../../src/memory/types.js";
 import { readIndexedWiki, WikiIndex } from "../../src/memory/wiki-index.js";
@@ -386,6 +391,11 @@ describe("Daily and Weekly reports in the one index", () => {
       index.sql,
       async () => [subject("agent_a"), subject("agent_b", "owner_b")],
     );
+    const lines: string[] = [];
+    const previous = memoryLogger();
+    setMemoryLogger(
+      createJsonLogger({ service: "test", write: (line) => lines.push(line) }),
+    );
     try {
       await wikiIndex.reconcile();
       expect(
@@ -393,6 +403,12 @@ describe("Daily and Weekly reports in the one index", () => {
           .map(({ source }) => source.identity.agent_id)
           .sort(),
       ).toEqual(["agent_a", "agent_b"]);
+      expect(lines.map((line) => JSON.parse(line))).toMatchObject([
+        {
+          event: "memory.wiki_projection_failed",
+          agent_id: "agent_a",
+        },
+      ]);
       await fs.rm(blockedState);
       await wikiIndex.reconcile();
       expect(
@@ -404,7 +420,9 @@ describe("Daily and Weekly reports in the one index", () => {
         ),
       ).toEqual({});
       expect(index.held.size).toBe(2);
+      expect(lines).toHaveLength(1);
     } finally {
+      setMemoryLogger(previous);
       await wikiIndex.close();
     }
   });
