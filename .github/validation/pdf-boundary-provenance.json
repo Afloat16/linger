@@ -1,0 +1,41 @@
+{
+  "candidate": "e70298453e5114a798b788381bfd37e796ca66ae",
+  "generator": "ReportLab Canvas",
+  "reportlab_version": "4.4.9",
+  "parameters": {
+    "invariant": 1,
+    "pageCompression": 0,
+    "pagesize": [612, 792],
+    "superscript_text_rise": 20
+  },
+  "fixture": {
+    "path": "text-boundaries.pdf",
+    "bytes": 90617,
+    "sha256": "b9f22509a72d2d3a24332f3a1b1ff2693563678a041d9ee1cef7e5e106fddf0f",
+    "git_blob": "dbc48e7c9e6d0c467b139c59bf7fc081d938e9e0"
+  },
+  "embedded_font_inputs": [
+    {
+      "name": "DejaVuSans.ttf",
+      "sha256": "57f73e11f51999432bf7ab22ce55b6f945d5eca1bf824404cfa9ec2e3718c84e"
+    },
+    {
+      "name": "DejaVuSans-Bold.ttf",
+      "sha256": "a4c5bc453ca281d90ea079e596da7ae0dfeb5777497c29ec254e76d97ff6f890"
+    }
+  ],
+  "pdfjs_version": "6.2.108",
+  "expected_page_text": [
+    "Header line\nBody line",
+    "LeftBox RightBox",
+    "See diagram\nFigure label",
+    "$1,250.00 Total",
+    "Title\nBody text",
+    "OpenAI",
+    "AV",
+    "Rotated words\nNext line",
+    "m2X",
+    "ABCD",
+    "\u05d0\u05d1"
+  ]
+}

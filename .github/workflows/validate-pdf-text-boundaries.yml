@@ -1,0 +1,155 @@
+name: Validate PDF text boundaries
+on:
+  push:
+    branches: [validate/pdf-text-boundaries-1412-20261209]
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+env:
+  BASE: cb45f4302c6998cee1a6786f8fd3c3a6fd2249f8
+  CANDIDATE: e70298453e5114a798b788381bfd37e796ca66ae
+  PREVIOUS: 0b39c4273bfc5b2e6ceeabd0d065f115e4d9ba27
+jobs:
+  pdf_boundaries:
+    name: ${{ matrix.mode }} actual PDF boundaries
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - mode: before
+            source: 0b39c4273bfc5b2e6ceeabd0d065f115e4d9ba27
+            tree: bb8fa914c682db4e72f542eb5719c69ab4e27ec4
+          - mode: after
+            source: e70298453e5114a798b788381bfd37e796ca66ae
+            tree: 45bbc020106db4ff99d714997f9459bafa610491
+    env:
+      MODE: ${{ matrix.mode }}
+      SOURCE_HEAD: ${{ matrix.source }}
+      SOURCE_TREE: ${{ matrix.tree }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Select immutable source and check full PR scope
+        id: source
+        run: |
+          git show "$GITHUB_SHA:.github/validation/generate-pdf-boundaries.py" > "$RUNNER_TEMP/generate-pdf-boundaries.py"
+          git show "$GITHUB_SHA:.github/validation/pdf-boundary-provenance.json" > "$RUNNER_TEMP/pdf-boundary-provenance.json"
+          git checkout --detach "$SOURCE_HEAD"
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
+          git merge-base --is-ancestor "$BASE" HEAD
+          test "$(git merge-base "$BASE" HEAD)" = "$BASE"
+          test -z "$(git status --porcelain)"
+          python - <<'PY'
+          import json, os, subprocess
+          def paths(base):
+              return sorted(subprocess.check_output(["git", "diff", "--name-only", base, "HEAD"], text=True).splitlines())
+          expected = [
+              "apps/node-services/src/document-normalizer/README.md",
+              "apps/node-services/src/document-normalizer/document-pdf-extract.ts",
+              "apps/node-services/tests/document-normalizer/document-pdf-inline-styles.test.ts",
+              "apps/node-services/tests/document-normalizer/fixtures/inline-styles.pdf",
+          ]
+          if os.environ["MODE"] == "after":
+              expected.append("apps/node-services/tests/document-normalizer/fixtures/text-boundaries.pdf")
+              assert subprocess.check_output(["git", "rev-parse", "HEAD^"], text=True).strip() == os.environ["PREVIOUS"]
+              assert paths(os.environ["PREVIOUS"]) == sorted(p for p in expected if not p.endswith("/inline-styles.pdf"))
+          assert paths(os.environ["BASE"]) == sorted(expected)
+          print(json.dumps({"source": os.environ["SOURCE_HEAD"], "tree": os.environ["SOURCE_TREE"], "fullPrFiles": sorted(expected)}))
+          PY
+      - uses: ./.github/actions/setup
+      - name: Verify source after original toolchain setup
+        run: |
+          test "$BASE" = "cb45f4302c6998cee1a6786f8fd3c3a6fd2249f8"
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
+          test -z "$(git status --porcelain)"
+          node --version
+          pnpm --version
+          pnpm --filter @linger/node-services exec node --input-type=module -e "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url); console.log('Actual PDF.js:', require('pdfjs-dist/package.json').version)"
+      - name: Exercise actual normalization with the same real PDF cases
+        id: focused
+        run: |
+          if [ "$MODE" = before ]; then
+            git show "$CANDIDATE:apps/node-services/tests/document-normalizer/document-pdf-inline-styles.test.ts" > apps/node-services/tests/document-normalizer/document-pdf-inline-styles.test.ts
+            git show "$CANDIDATE:apps/node-services/tests/document-normalizer/fixtures/text-boundaries.pdf" > apps/node-services/tests/document-normalizer/fixtures/text-boundaries.pdf
+          fi
+          trap 'git restore --source="$SOURCE_HEAD" -- apps/node-services/tests/document-normalizer/document-pdf-inline-styles.test.ts; if [ "$MODE" = before ]; then rm -f apps/node-services/tests/document-normalizer/fixtures/text-boundaries.pdf; fi' EXIT
+          set +e
+          pnpm --filter @linger/node-services exec vitest run tests/document-normalizer/document-pdf-inline-styles.test.ts --reporter=verbose --reporter=json --outputFile.json="$RUNNER_TEMP/pdf-boundaries-$MODE.json" 2>&1 | tee "$RUNNER_TEMP/pdf-boundaries-$MODE.log"
+          status=${PIPESTATUS[0]}
+          set -e
+          export FOCUSED_STATUS="$status"
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          report = json.loads((Path(os.environ["RUNNER_TEMP"]) / ("pdf-boundaries-" + os.environ["MODE"] + ".json")).read_text())
+          cases = [case for suite in report["testResults"] for case in suite["assertionResults"]]
+          failures = [case for case in cases if case["status"] == "failed"]
+          passing = [case for case in cases if case["status"] == "passed"]
+          print(json.dumps({"source": os.environ["SOURCE_HEAD"], "mode": os.environ["MODE"], "exit": os.environ["FOCUSED_STATUS"], "total": len(cases), "failed": [{"title": c["title"], "messages": c["failureMessages"]} for c in failures], "passed": [c["title"] for c in passing]}))
+          assert len(cases) == report["numTotalTests"] == 12, report
+          assert len(cases) == len(failures) + len(passing), report
+          expected = {
+              "preserves 'separate Form XObject lines'": "Header lineBody line",
+              "preserves 'separate Form XObject columns'": "LeftBoxRightBox",
+              "preserves 'a transformed Form XObject after page text'": "See diagramFigure label",
+              "preserves 'backward same-line placement'": "$1,250.00Total",
+              "preserves 'a tight line break after a larger font'": "TitleBody text",
+              "preserves 'rotated Form XObject boundaries'": "RotatedwordsNext line",
+          }
+          if os.environ["MODE"] == "before":
+              assert os.environ["FOCUSED_STATUS"] == "1"
+              assert len(failures) == 6 and len(passing) == 6, report
+              assert {c["title"] for c in failures} == set(expected), report
+              for case in failures:
+                  messages = "\n".join(case["failureMessages"])
+                  assert "AssertionError: expected" in messages and expected[case["title"]] in messages, case
+          else:
+              assert os.environ["FOCUSED_STATUS"] == "0" and report["success"] is True
+              assert not failures and len(passing) == 12, report
+          PY
+      - name: Original full PR fast-check plan
+        if: matrix.mode == 'after'
+        run: make check BASE="$BASE" 2>&1 | tee "$RUNNER_TEMP/pdf-boundaries-make-check.log"
+      - name: Original repository gate
+        if: always() && !cancelled() && matrix.mode == 'after' && steps.focused.outcome == 'success'
+        run: make check-repository-gate BASE="$BASE" 2>&1 | tee "$RUNNER_TEMP/pdf-boundaries-repository-gate.log"
+      - name: Original hooks and final source identity
+        if: always() && !cancelled() && matrix.mode == 'after' && steps.focused.outcome == 'success'
+        run: |
+          pnpm prepare
+          git config user.name Afloat
+          git config user.email ShuffleMonkey@163.com
+          test "$(git config core.hooksPath)" = ".husky/_"
+          test -z "$(git status --porcelain)"
+          message="$(git log -1 --format=%B "$SOURCE_HEAD")"
+          git reset --soft "$PREVIOUS"
+          git commit -m "$message" | tee "$RUNNER_TEMP/pdf-boundaries-hooks.log"
+          test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
+          test "$(git rev-parse HEAD^)" = "$PREVIOUS"
+          test -z "$(git status --porcelain)"
+          git log -1 --format='Original hooks receipt: %H tree=%T parent=%P author=%an <%ae>'
+          git checkout --detach "$SOURCE_HEAD"
+      - name: Verify unchanged exact source
+        if: always() && !cancelled() && steps.source.outcome == 'success'
+        run: |
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
+          test -z "$(git status --porcelain)"
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: pdf-text-boundaries-${{ matrix.mode }}
+          retention-days: 7
+          path: |
+            ${{ runner.temp }}/pdf-boundaries-*.json
+            ${{ runner.temp }}/pdf-boundaries-*.log
+            ${{ runner.temp }}/generate-pdf-boundaries.py
+            ${{ runner.temp }}/pdf-boundary-provenance.json
