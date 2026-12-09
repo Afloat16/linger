@@ -32,7 +32,7 @@ cases = {
         "after": "",
         "total": 7,
         "failed": 2,
-        "names": ["keeps the same Agent's note when the tenant does not match", "keeps the same Agent's note when the owner does not match"],
+        "names": ["keeps the same Agent's note when the 'tenant' does not match", "keeps the same Agent's note when the 'owner' does not match"],
     },
     "1407": {
         "package": "@linger/node-services",
@@ -71,7 +71,8 @@ def run(label, expected_failures):
     if expected_failures:
         assert result.returncode != 0, "The mutant must fail"
         assert sorted(item["title"] for item in failures) == sorted(case["names"]), failures
-        assert all("AssertionError" in "\n".join(item.get("failureMessages", [])) for item in failures), failures
+        failure_text = 'promise resolved "undefined" instead of rejecting' if pr == "1403" else "AssertionError"
+        assert all(failure_text in "\n".join(item.get("failureMessages", [])) for item in failures), failures
     else:
         assert result.returncode == 0, "The candidate must pass"
         assert data["success"] is True, data
