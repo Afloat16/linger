@@ -25,6 +25,7 @@ import {
   type ExtractedFact,
 } from "../../src/memory/session-fact-extraction.js";
 import { readTimelineEvents } from "../../src/memory/graph-visualization.js";
+import { localDate } from "../../src/memory/date.js";
 
 // Explicit opt-in: never reads TEAMHUB_DATABASE_URL or the application's .env.
 // Explicit opt-in to a disposable database that TeamHub migrations created.
@@ -303,6 +304,53 @@ describe.runIf(Boolean(databaseUrl))("Session facts in PostgreSQL", () => {
 
     expect(events).toHaveLength(test.expected);
     if (test.expected) expect(events[0]).toMatchObject({ day: test.occurred });
+  });
+
+  it("includes today's business event while the database is on an earlier day", async () => {
+    vi.stubEnv("TZ", "Pacific/Kiritimati");
+    const mentionedAt = new Date();
+    const today = localDate(mentionedAt);
+    await publishRaw(
+      `## ${mentionedAt.toISOString()} · Ann\n\nThe project meeting.\n`,
+    );
+    const todayFacts = new SessionFactIndex({
+      sql: indexSql,
+      extract: async (batch) =>
+        new Map(
+          batch.map(({ window }) => [
+            window.sha256,
+            [
+              {
+                ...shoes,
+                what: "The project meeting",
+                when: today,
+                occurred_start: today,
+                occurred_end: today,
+              },
+            ],
+          ]),
+        ),
+    });
+    expect(await todayFacts.syncAgent(identity.agent_id)).toMatchObject({
+      facts: 1,
+      failed: 0,
+    });
+
+    const events = await sql.begin(async (transaction) => {
+      // These zones are 25 hours apart, so the dates differ at any wall time.
+      await transaction`SELECT set_config('TimeZone', 'Pacific/Pago_Pago', true)`;
+      const [database] = await transaction<{ day: string }[]>`
+        SELECT CURRENT_DATE::text AS day`;
+      expect(today > database!.day).toBe(true);
+      return readTimelineEvents(
+        "tenant_1",
+        "human_1",
+        "agent_1",
+        transaction as unknown as postgres.Sql,
+      );
+    });
+
+    expect(events).toEqual([expect.objectContaining({ day: today })]);
   });
 
   it("recalls facts through alternates", async () => {
