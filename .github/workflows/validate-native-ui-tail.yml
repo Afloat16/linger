@@ -1,0 +1,68 @@
+name: Finish remaining original Computer Go packages
+
+on:
+  push:
+    branches: [validate/wiki-1401-native-ui-tail-20261209]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  BASE: cb45f4302c6998cee1a6786f8fd3c3a6fd2249f8
+  SOURCE_HEAD: 3cfafdf9b0661605dd2c320f8882b9176b7d56a7
+  SOURCE_TREE: 54eacb0dd2e358be1e6ed25b969ae5041fe6d06d
+  SOURCE_PARENT: a8976802eb76cbd68578915ba78468fe8a9b6955
+  DAEMON_TREE: 948862a7413563cc2112cd3cd382b6865a076f83
+
+jobs:
+  native-and-ui-original-command:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.SOURCE_HEAD }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          node: "false"
+          install: "false"
+      - name: Verify exact source and original gate inputs
+        run: |
+          test "$(go env GOVERSION)" = "go1.26.5"
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
+          test "$(git rev-parse HEAD^)" = "$SOURCE_PARENT"
+          test "$(git rev-parse "$BASE:apps/computer/local-daemon")" = "$DAEMON_TREE"
+          test "$(git rev-parse "$SOURCE_HEAD:apps/computer/local-daemon")" = "$DAEMON_TREE"
+          for source_path in apps/computer/run-test.sh .github/actions/setup/action.yml Makefile; do
+            test "$(git rev-parse "$BASE:$source_path")" = "$(git rev-parse "$SOURCE_HEAD:$source_path")"
+          done
+          git diff --exit-code
+          git diff --cached --exit-code
+          test -z "$(git status --porcelain)"
+          go version
+      - name: Run the original remaining native-provider and UI-runtime Go command once
+        run: |
+          root="$PWD"
+          cd apps/computer/local-daemon
+          bash "$root/apps/computer/run-test.sh" go test ./internal/provider/native ./internal/uiruntime \
+            2>&1 | tee "$RUNNER_TEMP/computer-native-ui.txt"
+      - name: Verify final unchanged candidate source and index
+        if: always()
+        run: |
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
+          git diff --exit-code
+          git diff --cached --exit-code
+          test -z "$(git status --porcelain)"
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: wiki-1401-original-native-ui
+          path: ${{ runner.temp }}/computer-native-ui.txt
+          retention-days: 7
