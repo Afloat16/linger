@@ -46,16 +46,13 @@ function pdfTextSeparator(previous: TextItem, current: TextItem): string {
   const endGap = along - previous.width;
   const startGap = -(along + current.width);
   const trackingSpace = 0.102 * scale;
-  // Touching runs can change text rise or font, including in RTL text.
-  // Their vertical displacement alone must not introduce a word or line break.
+  if (across > Math.max(previous.height, current.height)) return "\n";
+  // Touching runs within a line can change text rise or font, including RTL.
   if (Math.min(Math.abs(endGap), Math.abs(startGap)) <= trackingSpace) {
     return "";
   }
   const backwards = endGap < -0.2 * scale;
-  if (
-    across > Math.max(previous.height, current.height) ||
-    (backwards && across > 0.5 * Math.min(previous.height, current.height))
-  ) {
+  if (backwards && across > 0.5 * Math.min(previous.height, current.height)) {
     return "\n";
   }
   return Math.max(endGap, startGap) > trackingSpace ? " " : "";

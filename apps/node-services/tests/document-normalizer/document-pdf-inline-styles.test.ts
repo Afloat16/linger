@@ -65,6 +65,31 @@ const boundaryCases = [
     page: 10,
     expected: "\u05d0\u05d1",
   },
+  {
+    name: "indented Form XObject lines with touching horizontal edges",
+    page: 11,
+    expected: "Note:\nIndented body line",
+  },
+  {
+    name: "distant Form XObject lines with touching horizontal edges",
+    page: 12,
+    expected: "Note:\nConfidential footer",
+  },
+  {
+    name: "backward Form XObject lines with touching horizontal edges",
+    page: 13,
+    expected: "$100.00\nSubtotal",
+  },
+  {
+    name: "an edge-aligned Form XObject below page text",
+    page: 14,
+    expected: "Note:\nFigure caption",
+  },
+  {
+    name: "edge-aligned page text below a Form XObject",
+    page: 15,
+    expected: "Note:\nPage body",
+  },
 ];
 
 let boundaryPages: string[];
