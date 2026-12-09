@@ -392,7 +392,7 @@ async function executeFigma(
         ? String(input.output)
         : path.join(
             String(input.output),
-            `${id.replaceAll(":", "-")}.${displayText(input.format)}`,
+            `${id.replaceAll(":", "-").replaceAll(";", "_")}.${displayText(input.format)}`,
           );
     files.push({
       nodeId: id,
