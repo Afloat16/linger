@@ -857,6 +857,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/internal/v1/voice/live-llm/stream": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Stream one foreground Standard Live LLM turn as Server-Sent Events
+     * @description Voice Runtime calls this internal endpoint on node-services for Standard cascaded Live turns. Node Services forces minimum reasoning effort (`effort: "none"`) and high interactive priority on the owner's Agent Runtime, compacting tool definitions for Standard Live and streaming `delta`, `tool_calls`, `done`, and `error` SSE events.
+     */
+    post: operations["streamVoiceLiveLlm"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/local-computer-tools:call": {
     parameters: {
       query?: never;
@@ -890,6 +910,95 @@ export interface paths {
      * @description TeamHub calls this after it commits a trash or a permission change. The Runtime closes the Document's connections, or only the named Actor's, so each reconnects with a token signed under the current permission count. A failed call only delays the close until the token expires.
      */
     post: operations["disconnectDocumentConnections"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/channels:reconcile": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Reconcile running IM channel adapters against TeamHub's enabled bindings. */
+    post: operations["reconcileIMChannels"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/channels:wake": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Wake IM channel bindings watching a Room so outbound replies deliver without waiting for the fallback poll. */
+    post: operations["wakeIMChannels"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/channels/pairings": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Start an interactive IM channel pairing flow on Node Services. */
+    post: operations["startNodeIMChannelPairing"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/channels/pairings/{pairingId}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        pairingId: string;
+      };
+      cookie?: never;
+    };
+    /** Poll an active IM channel pairing session and return credentials once confirmed. */
+    get: operations["pollNodeIMChannelPairing"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/channels/pairings/{pairingId}/verify-code": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        pairingId: string;
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Forward a verification code to an active IM channel pairing session. */
+    post: operations["submitNodeIMChannelPairingVerifyCode"];
     delete?: never;
     options?: never;
     head?: never;
@@ -947,6 +1056,7 @@ export interface components {
      */
     ModelCallKind:
       | "approval"
+      | "voice_live"
       | "voice_ask"
       | "meeting_notes"
       | "memory"
@@ -1104,6 +1214,8 @@ export interface components {
       scope?: "originals" | "summaries";
       /** @description Result page of the same search; a response with nextPage has more. */
       page?: number;
+      /** @description Optional cap on UTF-16 characters of JSON in the response, further bounded by the owner's model budget. Tight callers such as live voice use this so Memory lays out items, summaries and facts fairly within one budget instead of downstream truncation. */
+      output_budget_chars?: number;
     };
     /** @description One search returns two separately ranked lists, so long derived reports never crowd out original evidence. Items are original sources and summaries are derived Wiki pages and Daily/Weekly reports. The top entries of each list carry content around their best match; the rest carry a snippet and sections to read. */
     PersonalKnowledgeQueryResponse: {
@@ -1560,6 +1672,29 @@ export interface components {
       result: {
         [key: string]: unknown;
       };
+    };
+    VoiceLiveLlmToolDefinition: {
+      name: string;
+      description: string;
+      parameters: {
+        [key: string]: unknown;
+      };
+    };
+    VoiceLiveLlmStreamRequest: {
+      tenant_id: string;
+      owner_actor_id?: string;
+      agent_actor_id?: string;
+      /** @description Optional stateful Runtime thread key reused across Live turns. */
+      session_key?: string;
+      /** @description Optional resident session instance ID required to continue a previously seeded session without amnesia. */
+      expected_session_instance_id?: string;
+      turn_key: string;
+      instructions: string;
+      input: string;
+      tools?: components["schemas"]["VoiceLiveLlmToolDefinition"][];
+      timeout_ms?: number;
+      /** @description True when pre-warming a resident Live session without expecting user-facing speech or tool calls. */
+      warmup?: boolean;
     };
     /**
      * @description Opaque, case-sensitive identifier. Clients must not infer type or time from it.
@@ -2645,6 +2780,48 @@ export interface components {
     DisconnectDocumentConnectionsRequest: {
       actor_id?: components["schemas"]["DocumentInternalId"];
     };
+    InternalIMChannelReconcileResult: {
+      active_bindings: number;
+    };
+    InternalIMChannelWakeRequest: {
+      room_id: components["schemas"]["Id"];
+    };
+    /**
+     * @description Network IM channel provider identifier.
+     * @enum {string}
+     */
+    IMChannelProvider: "wechat";
+    InternalIMChannelPairingStartRequest: {
+      provider: components["schemas"]["IMChannelProvider"];
+    };
+    /**
+     * @description Lifecycle state of an interactive IM channel pairing session.
+     * @enum {string}
+     */
+    IMChannelPairingStatus:
+      | "waiting_scan"
+      | "scanned"
+      | "need_verify_code"
+      | "verify_code_blocked"
+      | "confirmed"
+      | "expired"
+      | "failed";
+    InternalIMChannelPairingPollResult: {
+      pairing_id: string;
+      provider: components["schemas"]["IMChannelProvider"];
+      status: components["schemas"]["IMChannelPairingStatus"];
+      qr_code_url?: string;
+      error_code?: string;
+      credentials?: {
+        [key: string]: unknown;
+      };
+      config?: {
+        [key: string]: unknown;
+      };
+    };
+    IMChannelPairingVerifyRequest: {
+      verify_code: string;
+    };
     DocumentDurableHead: {
       document_id: components["schemas"]["DocumentInternalId"];
       schema_version: components["schemas"]["SchemaVersion"];
@@ -2743,6 +2920,15 @@ export interface components {
       };
       content: {
         "application/json": components["schemas"]["DocumentInternalError"];
+      };
+    };
+    /** @description Uploaded content exceeds the configured V0 limit. */
+    PayloadTooLarge: {
+      headers: {
+        [name: string]: unknown;
+      };
+      content: {
+        "application/json": components["schemas"]["ErrorResponse"];
       };
     };
   };
@@ -4296,6 +4482,42 @@ export interface operations {
       };
     };
   };
+  streamVoiceLiveLlm: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["VoiceLiveLlmStreamRequest"];
+      };
+    };
+    responses: {
+      /** @description Server-Sent Events (`text/event-stream`) emitting `delta`, `tool_calls`, `done`, or `error` JSON payloads. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "text/event-stream": string;
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthenticated"];
+      /** @description Method not allowed. */
+      405: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      503: components["responses"]["ServiceUnavailable"];
+    };
+  };
   callLocalComputerTool: {
     parameters: {
       query?: never;
@@ -4347,6 +4569,134 @@ export interface operations {
         content?: never;
       };
       default: components["responses"]["DocumentInternalError"];
+    };
+  };
+  reconcileIMChannels: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Reconcile completed. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["InternalIMChannelReconcileResult"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+    };
+  };
+  wakeIMChannels: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["InternalIMChannelWakeRequest"];
+      };
+    };
+    responses: {
+      /** @description Wake accepted. */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthenticated"];
+      413: components["responses"]["PayloadTooLarge"];
+    };
+  };
+  startNodeIMChannelPairing: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["InternalIMChannelPairingStartRequest"];
+      };
+    };
+    responses: {
+      /** @description Pairing session started. */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["InternalIMChannelPairingPollResult"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthenticated"];
+      413: components["responses"]["PayloadTooLarge"];
+      503: components["responses"]["ServiceUnavailable"];
+    };
+  };
+  pollNodeIMChannelPairing: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        pairingId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Current pairing session state. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["InternalIMChannelPairingPollResult"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      404: components["responses"]["NotFound"];
+    };
+  };
+  submitNodeIMChannelPairingVerifyCode: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        pairingId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["IMChannelPairingVerifyRequest"];
+      };
+    };
+    responses: {
+      /** @description Pairing status after submitting the verification code. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["InternalIMChannelPairingPollResult"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthenticated"];
+      404: components["responses"]["NotFound"];
+      413: components["responses"]["PayloadTooLarge"];
     };
   };
 }

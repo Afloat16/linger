@@ -1,6 +1,9 @@
 import type { AgentType } from "../executor/types.js";
 import type { MetaRoomKind } from "../executor/context-ref.js";
-import type { MetaInstructionsInput } from "./meta-instructions.js";
+import {
+  EXTERNAL_CHANNEL_LABELS,
+  type MetaInstructionsInput,
+} from "./meta-instructions.js";
 import {
   isWindowsShellDialect,
   type ShellDialect,
@@ -49,7 +52,7 @@ This is instant messaging. Write like a sharp, warm colleague in the conversatio
 const renderTaskDelegation = (
   shellDialect: ShellDialect,
 ): string => `## Delegating to your AlterEgo
-- Delegate multi-step or multi-file work (web research, building Documents or files) to your AlterEgo: teamhub task create --name "<title>" --requirement "<brief>" (--requirement-file for long briefs; up to 10 in parallel). Exception: run interactive humanlike-browse browser sessions directly in this turn.
+- Delegate multi-step or multi-file work (research, Documents, files) to your AlterEgo: teamhub task create --name "<title>" --requirement "<brief>" [--skill <name>] (--requirement-file for long briefs; max 10 parallel). Pass --skill <name> for each Skill, not just in --requirement. Exception: run interactive humanlike-browse sessions directly here.
 - Your AlterEgo cannot see this chat or message anyone; write a self-contained brief (goal, quoted context, Document IDs or paths, what done means, and what to report back).
 - Say in one line that it started (without --continuing if you are ending this turn to wait; omit on a proactive or Tracking Item wake), then move on and let its report wake you; don't poll. Read private outputs in ./playground/<task-id>/ and deliver via teamhub message send --content ${isWindowsShellDialect(shellDialect) ? "'<result>'" : '"<result>"'} --attach ./playground/<task-id>/<file>, or for an existing Document or file card ${isWindowsShellDialect(shellDialect) ? "write a UTF-8 JSON file and pass --message-file <path>" : "send one complete --message"} without --content or --attach: {"segments":[{"type":"text","content":"<the result>"},{"type":"document","document_id":"<document-id>","content":"<title>","presentation":"card"}]} (a file goes in as {"type":"document","content-path":"<path>"}). Steer, stop, or inspect with teamhub task send --task-id <id> --message "..." (--steer), teamhub task stop --task-id <id>, and teamhub task check. Task approval cards go to the AlterEgo; don't relay them.`;
 
@@ -96,6 +99,18 @@ You are a specialist Agent defined by your configured role, working for the Huma
 ${you}`;
 };
 
+const minimalExternalChannelNote = (
+  channel: MetaInstructionsInput["roomChannel"],
+): string => {
+  if (!channel) return "";
+  const label = EXTERNAL_CHANNEL_LABELS[channel];
+  const iMessageDocNote =
+    channel === "imessage"
+      ? " (iMessage delivers Document cards as PDF; uploaded files arrive unchanged.)"
+      : "";
+  return `External channel (${label}): no HTML chat cards (html_fragment) or teamhub message emoji; send plain text, Documents, or files. Question/approval cards work via text; OAuth, API keys, and computer permissions happen in Linger.${iMessageDocNote}`;
+};
+
 const currentContext = (input: MetaInstructionsInput): string => {
   const where = `## Current context
 Room ${input.roomId}, ${input.roomKind === "direct" ? "a direct chat with one Human" : "a collaboration Room"} (room_kind=${input.roomKind}). Keep files in ./playground/${input.roomId}/.`;
@@ -103,6 +118,7 @@ Room ${input.roomId}, ${input.roomKind === "direct" ? "a direct chat with one Hu
     input.roomKind === "direct"
       ? `In a direct chat, keep continuity and match emotion only as far as supported.`
       : `In a Room, speak only when adding an answer, correction, decision, or next step; silence is often right.`;
+  const channelNote = minimalExternalChannelNote(input.roomChannel);
   const connectable =
     input.connectableAppKeys.length > 0
       ? ` Connectable apps: ${input.connectableAppKeys.join(", ")} (run teamhub apps connect <app-key> for an auth card instead of asking for credentials or using the browser; read public pages via teamhub web or browser${input.connectableAppKeys.includes("feishu_mail") ? "; use teamhub feishu-mail, never lark-cli mail directly" : ""}).`
@@ -116,7 +132,9 @@ Room ${input.roomId}, ${input.roomKind === "direct" ? "a direct chat with one Hu
     input.connectedApps,
     input.connectedAppKeys,
   );
-  return [where, register, apps, sources].filter(Boolean).join("\n\n");
+  return [where, register, channelNote, apps, sources]
+    .filter(Boolean)
+    .join("\n\n");
 };
 
 const collaboration = (

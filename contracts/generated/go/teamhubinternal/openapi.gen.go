@@ -773,6 +773,111 @@ func (e FinishAgentLocalRunRequestTerminalType) Valid() bool {
 	}
 }
 
+// Defines values for IMChannelProvider.
+const (
+	IMChannelProviderWechat IMChannelProvider = "wechat"
+)
+
+// Valid indicates whether the value is a known member of the IMChannelProvider enum.
+func (e IMChannelProvider) Valid() bool {
+	switch e {
+	case IMChannelProviderWechat:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for IMChannelRuntimeStatus.
+const (
+	IMChannelRuntimeStatusAuthExpired  IMChannelRuntimeStatus = "auth_expired"
+	IMChannelRuntimeStatusConflict     IMChannelRuntimeStatus = "conflict"
+	IMChannelRuntimeStatusConnected    IMChannelRuntimeStatus = "connected"
+	IMChannelRuntimeStatusCooldown     IMChannelRuntimeStatus = "cooldown"
+	IMChannelRuntimeStatusDisconnected IMChannelRuntimeStatus = "disconnected"
+	IMChannelRuntimeStatusError        IMChannelRuntimeStatus = "error"
+	IMChannelRuntimeStatusStarting     IMChannelRuntimeStatus = "starting"
+)
+
+// Valid indicates whether the value is a known member of the IMChannelRuntimeStatus enum.
+func (e IMChannelRuntimeStatus) Valid() bool {
+	switch e {
+	case IMChannelRuntimeStatusAuthExpired:
+		return true
+	case IMChannelRuntimeStatusConflict:
+		return true
+	case IMChannelRuntimeStatusConnected:
+		return true
+	case IMChannelRuntimeStatusCooldown:
+		return true
+	case IMChannelRuntimeStatusDisconnected:
+		return true
+	case IMChannelRuntimeStatusError:
+		return true
+	case IMChannelRuntimeStatusStarting:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for InternalIMChannelDecisionRequestDecision.
+const (
+	InternalIMChannelDecisionRequestDecisionApprove InternalIMChannelDecisionRequestDecision = "approve"
+	InternalIMChannelDecisionRequestDecisionDeny    InternalIMChannelDecisionRequestDecision = "deny"
+	InternalIMChannelDecisionRequestDecisionSubmit  InternalIMChannelDecisionRequestDecision = "submit"
+)
+
+// Valid indicates whether the value is a known member of the InternalIMChannelDecisionRequestDecision enum.
+func (e InternalIMChannelDecisionRequestDecision) Valid() bool {
+	switch e {
+	case InternalIMChannelDecisionRequestDecisionApprove:
+		return true
+	case InternalIMChannelDecisionRequestDecisionDeny:
+		return true
+	case InternalIMChannelDecisionRequestDecisionSubmit:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for InternalIMChannelInboundResponseKind.
+const (
+	Message     InternalIMChannelInboundResponseKind = "message"
+	NoAnotherMe InternalIMChannelInboundResponseKind = "no_another_me"
+)
+
+// Valid indicates whether the value is a known member of the InternalIMChannelInboundResponseKind enum.
+func (e InternalIMChannelInboundResponseKind) Valid() bool {
+	switch e {
+	case Message:
+		return true
+	case NoAnotherMe:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for InternalIMChannelOutboundEventEventType.
+const (
+	CardChanged    InternalIMChannelOutboundEventEventType = "card_changed"
+	MessageCreated InternalIMChannelOutboundEventEventType = "message_created"
+)
+
+// Valid indicates whether the value is a known member of the InternalIMChannelOutboundEventEventType enum.
+func (e InternalIMChannelOutboundEventEventType) Valid() bool {
+	switch e {
+	case CardChanged:
+		return true
+	case MessageCreated:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for LocalModelArchitecture.
 const (
 	LocalModelArchitectureDense LocalModelArchitecture = "dense"
@@ -2096,6 +2201,24 @@ func (e RecordAnotherMeBackgroundCallRequestOutcome) Valid() bool {
 	}
 }
 
+// Defines values for RoomChannel.
+const (
+	RoomChannelImessage RoomChannel = "imessage"
+	RoomChannelWechat   RoomChannel = "wechat"
+)
+
+// Valid indicates whether the value is a known member of the RoomChannel enum.
+func (e RoomChannel) Valid() bool {
+	switch e {
+	case RoomChannelImessage:
+		return true
+	case RoomChannelWechat:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for RuntimeHumanInteractionCreatedStatus.
 const (
 	RuntimeHumanInteractionCreatedStatusPending RuntimeHumanInteractionCreatedStatus = "pending"
@@ -2209,22 +2332,22 @@ func (e RuntimePermissionReviewResultApprovalScope) Valid() bool {
 
 // Defines values for RuntimePermissionReviewResultDecision.
 const (
-	Allow         RuntimePermissionReviewResultDecision = "allow"
-	Deny          RuntimePermissionReviewResultDecision = "deny"
-	NeedsApproval RuntimePermissionReviewResultDecision = "needs_approval"
-	Unavailable   RuntimePermissionReviewResultDecision = "unavailable"
+	RuntimePermissionReviewResultDecisionAllow         RuntimePermissionReviewResultDecision = "allow"
+	RuntimePermissionReviewResultDecisionDeny          RuntimePermissionReviewResultDecision = "deny"
+	RuntimePermissionReviewResultDecisionNeedsApproval RuntimePermissionReviewResultDecision = "needs_approval"
+	RuntimePermissionReviewResultDecisionUnavailable   RuntimePermissionReviewResultDecision = "unavailable"
 )
 
 // Valid indicates whether the value is a known member of the RuntimePermissionReviewResultDecision enum.
 func (e RuntimePermissionReviewResultDecision) Valid() bool {
 	switch e {
-	case Allow:
+	case RuntimePermissionReviewResultDecisionAllow:
 		return true
-	case Deny:
+	case RuntimePermissionReviewResultDecisionDeny:
 		return true
-	case NeedsApproval:
+	case RuntimePermissionReviewResultDecisionNeedsApproval:
 		return true
-	case Unavailable:
+	case RuntimePermissionReviewResultDecisionUnavailable:
 		return true
 	default:
 		return false
@@ -2471,6 +2594,42 @@ func (e TaskProgressTaskStatus) Valid() bool {
 	}
 }
 
+// Defines values for TaskSkillThinkingEffort.
+const (
+	TaskSkillThinkingEffortHigh    TaskSkillThinkingEffort = "high"
+	TaskSkillThinkingEffortLow     TaskSkillThinkingEffort = "low"
+	TaskSkillThinkingEffortMax     TaskSkillThinkingEffort = "max"
+	TaskSkillThinkingEffortMedium  TaskSkillThinkingEffort = "medium"
+	TaskSkillThinkingEffortMinimal TaskSkillThinkingEffort = "minimal"
+	TaskSkillThinkingEffortNone    TaskSkillThinkingEffort = "none"
+	TaskSkillThinkingEffortUltra   TaskSkillThinkingEffort = "ultra"
+	TaskSkillThinkingEffortXhigh   TaskSkillThinkingEffort = "xhigh"
+)
+
+// Valid indicates whether the value is a known member of the TaskSkillThinkingEffort enum.
+func (e TaskSkillThinkingEffort) Valid() bool {
+	switch e {
+	case TaskSkillThinkingEffortHigh:
+		return true
+	case TaskSkillThinkingEffortLow:
+		return true
+	case TaskSkillThinkingEffortMax:
+		return true
+	case TaskSkillThinkingEffortMedium:
+		return true
+	case TaskSkillThinkingEffortMinimal:
+		return true
+	case TaskSkillThinkingEffortNone:
+		return true
+	case TaskSkillThinkingEffortUltra:
+		return true
+	case TaskSkillThinkingEffortXhigh:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for TaskWorkerTransitionRequestTransition.
 const (
 	Advance                TaskWorkerTransitionRequestTransition = "advance"
@@ -2681,6 +2840,24 @@ func (e VoiceLiveContextClient) Valid() bool {
 	case VoiceLiveContextClientMobile:
 		return true
 	case VoiceLiveContextClientWeb:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for VoiceLiveContextLiveEngine.
+const (
+	Cascaded VoiceLiveContextLiveEngine = "cascaded"
+	Xai      VoiceLiveContextLiveEngine = "xai"
+)
+
+// Valid indicates whether the value is a known member of the VoiceLiveContextLiveEngine enum.
+func (e VoiceLiveContextLiveEngine) Valid() bool {
+	switch e {
+	case Cascaded:
+		return true
+	case Xai:
 		return true
 	default:
 		return false
@@ -3012,6 +3189,9 @@ type AgentExecutionContext struct {
 	NextInputSequence AgentRuntimeInt64      `json:"next_input_sequence"`
 	Ref               AgentRuntimeContextRef `json:"ref"`
 
+	// RoomChannel External messaging channel bridged to this Room.
+	RoomChannel *RoomChannel `json:"room_channel,omitempty"`
+
 	// RoomKind Trusted TeamHub Room shape. Present only for a Room-bound Meta Context and derived from TeamHub Room authority.
 	RoomKind *AgentExecutionContextRoomKind `json:"room_kind,omitempty"`
 
@@ -3019,6 +3199,12 @@ type AgentExecutionContext struct {
 	SharedTaskScope *AgentRuntimeSharedTaskScope         `json:"shared_task_scope,omitempty"`
 	StateRevision   AgentRuntimePositiveInt64            `json:"state_revision"`
 	TargetResidency AgentExecutionContextTargetResidency `json:"target_residency"`
+
+	// TaskSkills Skill pointers frozen for an AlterEgo's Task generation.
+	TaskSkills *[]AgentRuntimeTaskSkill `json:"task_skills,omitempty"`
+
+	// TaskThinkingEffort Highest thinking effort declared by the AlterEgo's selected Skills.
+	TaskThinkingEffort *TaskSkillThinkingEffort `json:"task_thinking_effort,omitempty"`
 
 	// TenantId Opaque, case-sensitive identifier. Clients must not infer type or time from it.
 	TenantId       Id                                   `json:"tenant_id"`
@@ -3565,6 +3751,13 @@ type AgentRuntimeSuccessResult struct {
 	Success bool `json:"success"`
 }
 
+// AgentRuntimeTaskSkill defines model for AgentRuntimeTaskSkill.
+type AgentRuntimeTaskSkill struct {
+	Description    string                   `json:"description"`
+	Name           string                   `json:"name"`
+	ThinkingEffort *TaskSkillThinkingEffort `json:"thinking_effort,omitempty"`
+}
+
 // AgentRuntimeWaitingContexts defines model for AgentRuntimeWaitingContexts.
 type AgentRuntimeWaitingContexts struct {
 	ContextKeys []AgentRuntimeContextKey `json:"context_keys"`
@@ -4066,11 +4259,171 @@ type GetAgentRuntimeSessionResult struct {
 	Session   *AgentRuntimeSession `json:"session,omitempty"`
 }
 
+// IMChannelProvider Network IM channel provider identifier.
+type IMChannelProvider string
+
+// IMChannelRuntimeStatus Live operational state of one IM channel binding.
+type IMChannelRuntimeStatus string
+
 // Id Opaque, case-sensitive identifier. Clients must not infer type or time from it.
 type Id = string
 
 // IdempotencyKey Client-generated key scoped to the authenticated principal and operation.
 type IdempotencyKey = string
+
+// InternalIMChannelAttachmentUploadResponse defines model for InternalIMChannelAttachmentUploadResponse.
+type InternalIMChannelAttachmentUploadResponse struct {
+	Id string `json:"id"`
+}
+
+// InternalIMChannelBinding defines model for InternalIMChannelBinding.
+type InternalIMChannelBinding struct {
+	// AccountId Opaque, case-sensitive identifier. Clients must not infer type or time from it.
+	AccountId        Id                     `json:"account_id"`
+	AdapterState     map[string]interface{} `json:"adapter_state"`
+	AnotherMeActorId *string                `json:"another_me_actor_id,omitempty"`
+	AnotherMeRoomId  *string                `json:"another_me_room_id,omitempty"`
+	Config           map[string]interface{} `json:"config"`
+
+	// CooldownUntil UTC timestamp in RFC 3339 format with an explicit offset.
+	CooldownUntil *Timestamp             `json:"cooldown_until,omitempty"`
+	Credentials   map[string]interface{} `json:"credentials"`
+	Enabled       bool                   `json:"enabled"`
+
+	// HumanActorId Opaque, case-sensitive identifier. Clients must not infer type or time from it.
+	HumanActorId Id `json:"human_actor_id"`
+
+	// Id Opaque, case-sensitive identifier. Clients must not infer type or time from it.
+	Id              Id                      `json:"id"`
+	OutboundRoomId  *string                 `json:"outbound_room_id,omitempty"`
+	OutboundRoomSeq int64                   `json:"outbound_room_seq"`
+	PendingCard     *map[string]interface{} `json:"pending_card,omitempty"`
+
+	// Provider Network IM channel provider identifier.
+	Provider         IMChannelProvider `json:"provider"`
+	RuntimeErrorCode *string           `json:"runtime_error_code,omitempty"`
+
+	// RuntimeStatus Live operational state of one IM channel binding.
+	RuntimeStatus IMChannelRuntimeStatus `json:"runtime_status"`
+
+	// TenantId Opaque, case-sensitive identifier. Clients must not infer type or time from it.
+	TenantId Id `json:"tenant_id"`
+}
+
+// InternalIMChannelBindingList defines model for InternalIMChannelBindingList.
+type InternalIMChannelBindingList struct {
+	Bindings []InternalIMChannelBinding `json:"bindings"`
+}
+
+// InternalIMChannelDecisionRequest defines model for InternalIMChannelDecisionRequest.
+type InternalIMChannelDecisionRequest struct {
+	Answers         *map[string]interface{}                  `json:"answers,omitempty"`
+	Decision        InternalIMChannelDecisionRequestDecision `json:"decision"`
+	ExpectedVersion int64                                    `json:"expected_version"`
+}
+
+// InternalIMChannelDecisionRequestDecision defines model for InternalIMChannelDecisionRequest.Decision.
+type InternalIMChannelDecisionRequestDecision string
+
+// InternalIMChannelDecisionState defines model for InternalIMChannelDecisionState.
+type InternalIMChannelDecisionState struct {
+	Open bool `json:"open"`
+}
+
+// InternalIMChannelInboundRequest defines model for InternalIMChannelInboundRequest.
+type InternalIMChannelInboundRequest struct {
+	AdapterStatePatch   *map[string]interface{} `json:"adapter_state_patch,omitempty"`
+	AttachmentUploadIds *[]string               `json:"attachment_upload_ids,omitempty"`
+	ContextMessageIds   *[]Id                   `json:"context_message_ids,omitempty"`
+	ExternalId          string                  `json:"external_id"`
+	SenderExternalId    string                  `json:"sender_external_id"`
+	Text                *string                 `json:"text,omitempty"`
+}
+
+// InternalIMChannelInboundResponse defines model for InternalIMChannelInboundResponse.
+type InternalIMChannelInboundResponse struct {
+	Accepted bool                                 `json:"accepted"`
+	Kind     InternalIMChannelInboundResponseKind `json:"kind"`
+
+	// MessageId Opaque, case-sensitive identifier. Clients must not infer type or time from it.
+	MessageId *Id     `json:"message_id,omitempty"`
+	RoomId    *string `json:"room_id,omitempty"`
+}
+
+// InternalIMChannelInboundResponseKind defines model for InternalIMChannelInboundResponse.Kind.
+type InternalIMChannelInboundResponseKind string
+
+// InternalIMChannelOutboundDocument defines model for InternalIMChannelOutboundDocument.
+type InternalIMChannelOutboundDocument struct {
+	// DocumentId Opaque, case-sensitive identifier. Clients must not infer type or time from it.
+	DocumentId Id      `json:"document_id"`
+	Filename   string  `json:"filename"`
+	MediaType  *string `json:"media_type,omitempty"`
+}
+
+// InternalIMChannelOutboundEvent defines model for InternalIMChannelOutboundEvent.
+type InternalIMChannelOutboundEvent struct {
+	AuthorActorId   *string                                 `json:"author_actor_id,omitempty"`
+	AuthorKind      *string                                 `json:"author_kind,omitempty"`
+	Card            *map[string]interface{}                 `json:"card,omitempty"`
+	Documents       *[]InternalIMChannelOutboundDocument    `json:"documents,omitempty"`
+	EventType       InternalIMChannelOutboundEventEventType `json:"event_type"`
+	HasHtmlFragment *bool                                   `json:"has_html_fragment,omitempty"`
+	MessageId       *string                                 `json:"message_id,omitempty"`
+	MessageKind     *string                                 `json:"message_kind,omitempty"`
+	RawMessage      *string                                 `json:"raw_message,omitempty"`
+	RoomSeq         int64                                   `json:"room_seq"`
+}
+
+// InternalIMChannelOutboundEventEventType defines model for InternalIMChannelOutboundEvent.EventType.
+type InternalIMChannelOutboundEventEventType string
+
+// InternalIMChannelOutboundPage defines model for InternalIMChannelOutboundPage.
+type InternalIMChannelOutboundPage struct {
+	AnotherMeActorId string                           `json:"another_me_actor_id"`
+	HasMore          bool                             `json:"has_more"`
+	HumanActorId     string                           `json:"human_actor_id"`
+	Items            []InternalIMChannelOutboundEvent `json:"items"`
+	LatestRoomSeq    int64                            `json:"latest_room_seq"`
+	RoomId           string                           `json:"room_id"`
+}
+
+// InternalIMChannelRecentMessage defines model for InternalIMChannelRecentMessage.
+type InternalIMChannelRecentMessage struct {
+	AttachmentFilenames *[]string `json:"attachment_filenames,omitempty"`
+
+	// Id Opaque, case-sensitive identifier. Clients must not infer type or time from it.
+	Id         Id     `json:"id"`
+	RawMessage string `json:"raw_message"`
+}
+
+// InternalIMChannelRecentMessages defines model for InternalIMChannelRecentMessages.
+type InternalIMChannelRecentMessages struct {
+	Items []InternalIMChannelRecentMessage `json:"items"`
+}
+
+// InternalIMChannelStatusReport defines model for InternalIMChannelStatusReport.
+type InternalIMChannelStatusReport struct {
+	AdapterStatePatch *map[string]interface{} `json:"adapter_state_patch,omitempty"`
+	ClearCooldown     *bool                   `json:"clear_cooldown,omitempty"`
+	ClearErrorCode    *bool                   `json:"clear_error_code,omitempty"`
+	ClearPendingCard  *bool                   `json:"clear_pending_card,omitempty"`
+
+	// ClearPendingCardDecisionId When set with clear_pending_card, clears pending_card only if its decisionId matches.
+	ClearPendingCardDecisionId *string `json:"clear_pending_card_decision_id,omitempty"`
+
+	// CooldownUntil UTC timestamp in RFC 3339 format with an explicit offset.
+	CooldownUntil    *Timestamp              `json:"cooldown_until,omitempty"`
+	OutboundRoomId   *string                 `json:"outbound_room_id,omitempty"`
+	OutboundRoomSeq  *int64                  `json:"outbound_room_seq,omitempty"`
+	PendingCard      *map[string]interface{} `json:"pending_card,omitempty"`
+	RuntimeErrorCode *string                 `json:"runtime_error_code,omitempty"`
+
+	// RuntimeStatus Live operational state of one IM channel binding.
+	RuntimeStatus *IMChannelRuntimeStatus `json:"runtime_status,omitempty"`
+	TouchInbound  *bool                   `json:"touch_inbound,omitempty"`
+	TouchOutbound *bool                   `json:"touch_outbound,omitempty"`
+}
 
 // ListRecentlyUsedAgentRuntimeContextsResult defines model for ListRecentlyUsedAgentRuntimeContextsResult.
 type ListRecentlyUsedAgentRuntimeContextsResult struct {
@@ -5242,6 +5595,9 @@ type RequeueAgentLocalRunRequest struct {
 	RunId string            `json:"run_id"`
 }
 
+// RoomChannel External messaging channel bridged to this Room.
+type RoomChannel string
+
 // RuntimeHumanInteractionCreated defines model for RuntimeHumanInteractionCreated.
 type RuntimeHumanInteractionCreated struct {
 	InteractionId string                               `json:"interaction_id"`
@@ -5594,6 +5950,9 @@ type TaskRunSpecV1 struct {
 	SchemaVersion      int `json:"schema_version"`
 }
 
+// TaskSkillThinkingEffort defines model for TaskSkillThinkingEffort.
+type TaskSkillThinkingEffort string
+
 // TaskWorkerClaimRequest defines model for TaskWorkerClaimRequest.
 type TaskWorkerClaimRequest struct {
 	LeaseSeconds int    `json:"lease_seconds"`
@@ -5805,18 +6164,27 @@ type VoiceLiveAlert struct {
 
 // VoiceLiveContext defines model for VoiceLiveContext.
 type VoiceLiveContext struct {
-	AgentName string `json:"agent_name"`
+	AgentActorId *VoiceId `json:"agent_actor_id,omitempty"`
+	AgentName    string   `json:"agent_name"`
 
 	// Client The client the Human speaks through. The Runtime offers page tools (read_page, page_action) only to web; absent means web.
 	Client       *VoiceLiveContextClient   `json:"client,omitempty"`
 	History      []VoiceLiveContextMessage `json:"history"`
 	Instructions string                    `json:"instructions"`
-	RoomId       VoiceId                   `json:"room_id"`
-	Tools        []VoiceLiveTool           `json:"tools"`
+
+	// LiveEngine Live voice backend engine selected for this session; absent means xai.
+	LiveEngine   *VoiceLiveContextLiveEngine `json:"live_engine,omitempty"`
+	OwnerActorId *VoiceId                    `json:"owner_actor_id,omitempty"`
+	RoomId       VoiceId                     `json:"room_id"`
+	TenantId     *VoiceId                    `json:"tenant_id,omitempty"`
+	Tools        []VoiceLiveTool             `json:"tools"`
 }
 
 // VoiceLiveContextClient The client the Human speaks through. The Runtime offers page tools (read_page, page_action) only to web; absent means web.
 type VoiceLiveContextClient string
+
+// VoiceLiveContextLiveEngine Live voice backend engine selected for this session; absent means xai.
+type VoiceLiveContextLiveEngine string
 
 // VoiceLiveContextMessage defines model for VoiceLiveContextMessage.
 type VoiceLiveContextMessage struct {
@@ -6130,6 +6498,9 @@ type McpContextUnauthenticated = McpContextErrorEnvelope
 // NotFound defines model for NotFound.
 type NotFound = ErrorResponse
 
+// PayloadTooLarge defines model for PayloadTooLarge.
+type PayloadTooLarge = ErrorResponse
+
 // ServiceUnavailable defines model for ServiceUnavailable.
 type ServiceUnavailable = ErrorResponse
 
@@ -6162,6 +6533,29 @@ type serviceBearerContextKey string
 
 // voiceRuntimeBearerContextKey is the context key for voiceRuntimeBearer security scheme
 type voiceRuntimeBearerContextKey string
+
+// UploadInternalIMChannelAttachmentMultipartBody defines parameters for UploadInternalIMChannelAttachment.
+type UploadInternalIMChannelAttachmentMultipartBody struct {
+	Content   openapi_types.File `json:"content"`
+	Filename  string             `json:"filename"`
+	MediaType *string            `json:"media_type,omitempty"`
+}
+
+// UploadInternalIMChannelAttachmentParams defines parameters for UploadInternalIMChannelAttachment.
+type UploadInternalIMChannelAttachmentParams struct {
+	IdempotencyKey string `json:"Idempotency-Key"`
+}
+
+// ListInternalIMChannelMessagesParams defines parameters for ListInternalIMChannelMessages.
+type ListInternalIMChannelMessagesParams struct {
+	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// ListInternalIMChannelOutboundParams defines parameters for ListInternalIMChannelOutbound.
+type ListInternalIMChannelOutboundParams struct {
+	AfterSeq *int64 `form:"after_seq,omitempty" json:"after_seq,omitempty"`
+	Limit    *int   `form:"limit,omitempty" json:"limit,omitempty"`
+}
 
 // PutVoiceMediaObjectParams defines parameters for PutVoiceMediaObject.
 type PutVoiceMediaObjectParams struct {
@@ -6305,6 +6699,18 @@ type IssueManagedAgentAccessCredentialJSONRequestBody = ManagedAgentAccessCreden
 
 // ResolveMcpContextJSONRequestBody defines body for ResolveMcpContext for application/json ContentType.
 type ResolveMcpContextJSONRequestBody = McpContextResolveRequest
+
+// UploadInternalIMChannelAttachmentMultipartRequestBody defines body for UploadInternalIMChannelAttachment for multipart/form-data ContentType.
+type UploadInternalIMChannelAttachmentMultipartRequestBody UploadInternalIMChannelAttachmentMultipartBody
+
+// DecideInternalIMChannelDecisionJSONRequestBody defines body for DecideInternalIMChannelDecision for application/json ContentType.
+type DecideInternalIMChannelDecisionJSONRequestBody = InternalIMChannelDecisionRequest
+
+// IngestInternalIMChannelInboundJSONRequestBody defines body for IngestInternalIMChannelInbound for application/json ContentType.
+type IngestInternalIMChannelInboundJSONRequestBody = InternalIMChannelInboundRequest
+
+// ReportInternalIMChannelStatusJSONRequestBody defines body for ReportInternalIMChannelStatus for application/json ContentType.
+type ReportInternalIMChannelStatusJSONRequestBody = InternalIMChannelStatusReport
 
 // ReportVoiceLiveReplyJSONRequestBody defines body for ReportVoiceLiveReply for application/json ContentType.
 type ReportVoiceLiveReplyJSONRequestBody = VoiceLiveReply
