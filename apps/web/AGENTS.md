@@ -23,7 +23,8 @@ build:assets` to check the initial JS budget.
 - `src/app`: routes, providers, route error boundaries, and global CSS.
 - `src/features/desktop-update`: lazy-loaded v12 bottom-left porcelain update orb and centered luminous porcelain macOS-style single-version Software Update sheet (plus `openDesktopUpdatePanel()` / `linger:open-desktop-update-panel` bridge for `AccountMenu`). Mounted only when `window.lingerDesktop.update` is present so browsers pay zero JS/CSS beyond the entry gate.
 - `src/features/teamhub`: Human API, Session, error, and realtime adapters.
-- `src/features/rooms`: Room routes, Chat, Timeline, the right sidebar (Agent Info, Activity, Thread, Document) and membership UI.
+- `src/features/rooms`: Room routes, Chat, Timeline, the right sidebar (Agent Info, Activity, Thread, Document) and membership UI. External IM Channel Rooms (`room.channel` such as `wechat` or `imessage`) group under the sidebar `Channels` section with `<ChannelBrandIcon>`, render strictly view-only in Web (`ChannelViewOnlyBanner` in place of the composer, with threads, quote replies, `@` mentions, emoji reactions, forwarding into Channel Rooms, and Voice Mode disabled), and omit the top room header chip and Room Settings entry (all channel configuration lives under `Settings › Channels`).
+- `src/features/settings` & `src/features/local-computer/desktop-imessage*`: Settings › Channels (`settings/channels`) presents every external messaging channel through the shared `<ChannelCard>` collapsible shell (`collapsible` decoupled from `enabled` so paused server bindings remain expandable for Account ID, Reconnect, and Disconnect), pairing QR graphics (`QrCodeGraphic`), WeChat server pairing/verification, and macOS Desktop iMessage permission steps, QR pairing, and allowed sender management.
 - `src/features/web-search`: web search backend queries, bundled provider
   logos and the key field. The chat's search key card reads the backend list
   with `include_quota=false`, so it never makes TeamHub call a provider; the
@@ -32,7 +33,7 @@ build:assets` to check the initial JS budget.
 - `src/features/local-models`: Settings › Models (`settings/models?computer=<id>`).
   Its tabs read and switch the Computer's model source (Local model, BYOK);
   Voice models live only in Settings › Voice, and service API keys live on
-  Settings › Services (`settings/services`, `ApiKeysSettings`), with an old
+  Settings › Third party (`settings/services`, `ApiKeysSettings`), with an old
   `models?tab=keys` link redirecting there,
   through TeamHub's `model-source` API, which asks the Computer live; the page
   offers no switch to Subscription, and a Computer already on one opens on
@@ -41,8 +42,8 @@ build:assets` to check the initial JS budget.
   manual model ID entry even when endpoints list models, and disabling BYOK
   edits while offline). BYOK addresses requests as base URL + path + endpoint
   and sends the format the address's ending names (else the Runtime's own);
-  it lists models only on request and shows a Test result as a floating
-  message, with the Computer's own message for endpoint refusals; switch
+  it edits the saved endpoint in place, lists models only on request, and
+  shows a Test result beside the Test button, with the Computer's own message for endpoint refusals; switch
   failures also surface the Computer's diagnostic detail for
   `BYOK_GATEWAY_FAILED` (from the `gateway` detail entry) and BYOK endpoint
   refusals. A switch
@@ -309,6 +310,16 @@ computer` group. An absent model is downloadable unless the Computer refuses
 
 ## Important Conventions
 
+- Every Settings page is built from `src/features/settings/settings-ui.tsx`:
+  `SettingsPage` (width, heading, actions, body spacing; or
+  `SettingsPageHeader` where the heading depends on state the page loads),
+  `SettingsSection`, `SettingsCard` (or `settingsCardClassName` /
+  `settingsSurfaceClassName` on a non-`div`), `SettingRow`,
+  `SettingsEmptyState` and `SettingsStatusBadge`, and segmented choices use
+  `SegmentedTabs` or its `segmentedTrackClassName` / `segmentedItemClassName`.
+  A page does not restyle its own copy of these; a variation changes the shared
+  piece for every page. Settings shows no success color: a thing that works
+  says nothing, and only what needs the owner's attention is colored.
 - The first-visit Agent introduction uses its display name from TeamHub,
   including the default `Linger` name and any name the Human chooses.
 - The login page keeps Linger's headline and day timeline on the left,

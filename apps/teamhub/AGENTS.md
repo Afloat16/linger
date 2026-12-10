@@ -101,7 +101,9 @@ Go service owning Human HTTP/SSE, Agent callbacks, and active product state.
 - `internal/<feature>`: business behavior, transactions and data access with
   package tests: `collaboration` (Human Rooms and Messages),
   `agentregistry` (Agents, starter Agents, Skill bindings, Another Me),
-  `voice` (voice features), and the older feature packages.
+  `voice` (voice features), `imchannel` (network IM channel bindings, sealed
+  credentials via `secretbox`, interactive pairing, and inbound/outbound Another
+  Me routing), and the older feature packages.
 - `internal/store/queries`: sqlc SQL sources; generated files live in `internal/store`.
 - `internal/skill`: parses Skill Packages, resolves effective Skill sets, and
   reconciles the repository-level built-in Skill catalog into TeamHub.
@@ -235,6 +237,15 @@ Go service owning Human HTTP/SSE, Agent callbacks, and active product state.
   conversation/targeted agent_runtime inputs atomically with Local Run and cursor.
   Document reads are live-latest and mutations retain CAS. CLI business
   operations use current Agent/resource authority, not Context/Run prerequisites.
+
+- `teamhub task create --skill <name>` selects effective Skills by name.
+  Delegation resolves the list under the Skill policy lock and freezes each
+  selected manifest's identity, description, and effort in the Task
+  generation's run spec. It also stores the highest selected effort there.
+  `thinking-effort` takes precedence over `effort` when both are set.
+  Uploads validate both fields and store canonical lowercase values with
+  `off` stored as `none`. An AlterEgo reads the frozen selection with its
+  Execution Context. Skill bindings still govern access to projected files.
 
 - An Agent writes only in its Context Room. To act in another Room, an
   AnotherMe in its direct chat uses Room handoff (`internal/agentroomhandoff`,
@@ -477,10 +488,12 @@ Go service owning Human HTTP/SSE, Agent callbacks, and active product state.
   `POST /v0/agent-runtime/local-computers/local-tts` publishing `local-tts`
   invalidations). `voice_sessions.speech_config` persists the
   resolved `SpeechDispatchConfig` for a session so LiveKit dispatch metadata
-  stays identical across reconnects and reconciles. Its `tts` part is set only
-  when the account's read-aloud engine is local and an online Computer reports
-  a downloaded TTS model (the selected one, when a model is selected), so a
-  session without one publishes no reply track and warms no model. Archive transcript
+  stays identical across reconnects and reconciles. Its `tts` part is set when
+  the account's read-aloud engine is `local` and an online Computer
+  reports a downloaded TTS model (the selected one, when a model is selected),
+  enabling Cascaded Live (`cascaded_live_supported`) only for ready local TTS
+  while keeping sessions without an eligible online target free of reply tracks
+  or model warmups. Archive transcript
   recovery routes `provider: "local"` sessions back to local ASR (via Node
   Services `/internal/v1/voice/local-asr/transcribe` or `VOICE_LOCAL_ASR_URL`,
   serially on 25 s non-overlapping quiet-cut blocks without requiring a Soniox
@@ -489,10 +502,9 @@ Go service owning Human HTTP/SSE, Agent callbacks, and active product state.
   sessions continue recovering through Soniox. `VoiceMediaPolicy` keeps
   `voice_media_supported` as the unified boolean while adding optional
   `active_speech_provider`, `speech_provider`, `local_speech_enabled`,
-  `local_speech_available`, and `local_speech_ready`. An explicit
-  `speech_provider: "local"` gates cloud xAI `live_supported` to `false` and
-  refuses `chat_live` session creation so local-mode callers never stream
-  microphone audio to Cloud xAI.
+  `local_speech_available`, and `local_speech_ready`, and keeps `live_supported`
+  and `live_enabled` false whenever local speech is the selected or active
+  source so xAI Cloud Live never leaks past a local voice choice.
   `LINGER_LOCAL_SPEECH` (`on`/`off`, on by default) gates local speech: off,
   speech resolution reads
   no Computer and ignores `VOICE_LOCAL_ASR_URL`, a saved `local` preference

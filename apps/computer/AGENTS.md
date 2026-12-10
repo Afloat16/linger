@@ -50,6 +50,15 @@
     `service_features` declares `byok_concurrency`, and stripped from
     `runner.hello` and for older Agent Services that do not advertise the
     feature.
+  - Loaded PolyStrata models get their serving concurrency on the same status
+    refresh from loopback `GET /v1/status`, with `GET /props` as a fallback
+    within the same 300 ms HTTP budget. The Daemon uses the deployment's
+    bearer key when present and caches the lookup for the loaded endpoint and
+    configuration. A valid slot count takes precedence over the discrete GPU
+    cap and effective posture. Unavailable slot metadata falls back to the
+    hardware cap, effective posture, and generation probe rules. Only a
+    pending generation probe overlays the loaded row as `loading` with
+    `concurrency_probing: true`.
   - Signed `localmodels` kit resolution and component updater
     (`internal/localmodels/kit_manifest.go`, `kit_active.go`, `tool_handle.go`,
     `kit_unpack.go`, `kit_smoke.go`, `kit_updater.go`): on startup (and in
@@ -150,12 +159,28 @@
   engine-upgrade staging is merged monotonically in the Daemon (holding
   high-water bytes and download source across multi-file verification steps,
   throttling mid-download step flips, and preserving active supervised download
-  progress across concurrent `Refresh` and `phaseStarted` snapshots). `Tool` invocations also propagate
-  `SIMPLEX_REGION` (`cn` or `global` only for an explicit env or `region.json`
-  `method: "user"`, otherwise `"auto"`) and `SIMPLEX_REGION_FILE` so a probe or
-  fallback cache cannot bypass localmodels probing. `user` does not expire;
-  `probe` lasts 6 hours and `fallback` 1 hour. Unknown `region.json` fields
-  such as `host_net_fp` are ignored. `SpeechLibrary` serializes `load`, `unload`,
+  progress across concurrent `Refresh` and `phaseStarted` snapshots). `Tool`
+  invocations strip inherited `SIMPLEX_REGION` and `SIMPLEX_REGION_FILE` and
+  pass only `SIMPLEX_REGION` (`cn` or `global` for an explicit env or a
+  `method: "user"` preference in Linger's private `<home>/installer/region.json`
+  or legacy `<home>/runtime/region.json`, otherwise `"auto"`), never setting
+  `SIMPLEX_REGION_FILE` so `localmodels` exclusively owns
+  `$LOCALMODELS_STATE/region.json`. `KitUpdater`, `SearchCustomHub`, and
+  `download_source` commands read Linger's private `<home>/installer/region.json`
+  (`linger.installer-region/v1` / `simplex.region/v1`; `user` does not expire,
+  `probe` lasts 6 hours and `fallback` 1 hour) plus legacy
+  `<home>/runtime/region.json` only for `method: "user"` (cleared on `set` /
+  `auto` convergence) and never mutate `$LOCALMODELS_STATE/region.json`. All
+  `internal/localmodels` decoders (CLI JSON/JSONL, `runtime-index.json`,
+  `library/models/*.json`, `{library,speech,tts}/jobs/*.json`,
+  `{speech,tts}/runtime.json`, `tool.json`, and `region.json`) enforce 2×2
+  version-skew compatibility (`Old Linger + New kit` and `New Linger + Old kit`):
+  single-writer ownership (no shared multi-writer files with `localmodels`),
+  additive-only schemas that accept minimal older payloads missing optional
+  fields and newer payloads with extra unknown fields, and fail-closed read-only
+  disk fast paths that fall back to authoritative Python CLI `Refresh` on
+  unknown schema versions or parse errors. `SpeechLibrary` serializes `load`,
+  `unload`,
   `configure`, and sidecar startup (`ensureSidecar`), terminates any superseded
   in-flight `load` subprocess, and unloads a previously loaded distinct model
   before loading the next one so switching speech models does not spawn
@@ -280,17 +305,28 @@
   the Node installed on the machine; the machine's `PATH` stays the user's.
 - Background model calls (`execute` `model_invoke`) follow the same model as
   Agent Runs when the Agent Service supplies `model` (Computer `0.62.0` or
-  later), passing it explicitly to Codex (`-m` / `--config model=...`), Claude
-  (`--model`), Pi (`--model`, keeping `--system-prompt` purely static, injecting
+  later), passing it explicitly to Codex (`-m` / `--config model=...` and
+  resident `CodexModelSessions` reuse), Claude (`--model`, `--system-prompt-file`
+  for non-workspace calls, and resident headless `ClaudeModelSessions` reuse for
+  streaming/multi-turn `SessionKey` calls),
+  Pi (`--model`, keeping `--system-prompt` purely static, injecting
   `response_format: json_schema` via `before_provider_request` for managed local
-  `llama.cpp` models, and appending the schema at the end of the user prompt for
-  BYOK and `PolyStrata`), and Antigravity (isolated headless `agy`
+  `llama.cpp` models and probed `openai-chat` BYOK endpoints that enforce it
+  — restricting streaming `stream_deltas: true` BYOK calls to endpoints verified
+  as `supported_streaming` so buffered servers keep low-TTFT token streaming, and
+  promoting `reasoning_effort: "none"` to `"low"` on streaming `stream_deltas: true`
+  `openai-chat` BYOK endpoints verified as `reasoning_effort_none` so compact
+  reasoning stays out of visible content and preserves silent tool-chaining rules —
+  keeping prompt-level schema instructions for `PolyStrata` and non-schema or
+  streaming-buffered BYOK calls, and resident `PiModelSessions` reuse over
+  `pi --mode rpc --no-session --no-tools` for streaming/multi-turn `SessionKey`-scoped calls), and
+  Antigravity (isolated headless `agy`
   `--input-format text|stream-json --output-format stream-json` with native
   `--json-schema`, `--gemini_dir`, a `PreToolUse` hook denying all tools except
-  `finish`, and resident `AntigravityModelSessions` reuse for `SessionKey`-scoped
-  structured calls), normalizing reasoning effort against that model, sharing a
-  stable empty working directory across non-workspace calls, and calling
-  `ensureLocalModel` for Pi library models on demand.
+  `finish`, and resident `AntigravityModelSessions` reuse for streaming/multi-turn
+  `SessionKey`-scoped structured or text calls), normalizing reasoning effort against that model,
+  sharing a stable empty working directory across non-workspace calls, and
+  calling `ensureLocalModel` for Pi library models on demand.
 - For legacy callers that omit `model`, a Pi background model call runs on
   whatever model Pi's profile selects by default (refused when no library model
   is loaded), and a Codex call runs the model its `config.toml` selects or the
@@ -384,13 +420,31 @@
   `LingerWindowShare.app` helper (`apps/desktop/packaging/mac/linger-window-share.swift`),
   supervised by `internal/linger/localtools/window_share_darwin.go` to hold
   native ScreenCaptureKit per-window capture streams (displaying macOS's
-  system menu bar screen-sharing indicator with no custom border overlay) and
-  report active apps and stop commands to the Desktop purple tray indicator
+  system menu bar screen-sharing indicator with no custom border overlay),
+  optionally render a same-process non-activating floating PiP preview panel
+  (`--pip`, implemented in `apps/desktop/packaging/mac/FloatingPIP.swift` and
+  controlled by the `pip` feature flag, with click ripples, auto-dodge away from
+  target clicks, multi-window tabs, and lock-free tool-boundary pause/resume via
+  `pauseGate` with timeout budget extension and snapshot revision invalidation),
+  and report active apps and stop commands to the Desktop purple tray indicator
   (`apps/desktop/src/main/tray.ts`, `tray-icon.ts`, `tray-menu.ts`). The same
   helper binary also exposes a ScreenCaptureKit-free `--query-daemon` JSON-line
   mode used by `internal/linger/localtools/cua_mac_query_darwin.go` (mirrored in
   embedded `mac_cg_query_darwin.swift` for unbundled developer runs, with
   automatic fallback to `/usr/bin/osascript`).
+- `LINGER_COMPUTER_UI_FEATURES` (parsed exclusively in
+  `internal/computerconfig/ui_features.go` and forwarded as canonical JSON
+  booleans to `extensions/pi-mcp.mjs` and its sibling modules
+  `pi-ui-obs-meta.mjs` / `pi-ui-compaction.mjs` / `pi-ui-masking.mjs` /
+  `pi-think-gears.mjs`, default `"all"`) provides a
+  unified runtime rollback switch across the 10 CUA/Browser-Use optimization
+  flags (`guide_v2`, `settle_v2`, `save_v2`, `ax_boost`, `browser_fast`, `mask`,
+  `think_gears`, `micro_prefix`, `app_hints`, `pip`). Prefix any flag with `-`
+  to disable it individually (for example `"-pip,-think_gears"`), or set `"off"`
+  to restore legacy pre-overhaul behavior across Daemon, QuickJS runtime, and Pi
+  extension (note: `micro_prefix` reverts the Daemon's local Pi skill-index
+  cutoff from 32K to 16K; Agent Service's server-side 32K minimal tier remains a
+  static cross-service baseline).
 - The bundled sculpted purple `cua-driver` cursor theme lives at
   `apps/computer/assets/cursor-themes/com.heylinger.cursor.purple.cua-theme`
   and is deterministically regenerated via

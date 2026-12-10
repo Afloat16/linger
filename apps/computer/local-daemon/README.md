@@ -231,8 +231,15 @@ names the tool: `python`, `module_directory` (the sealed kit, used as
 and `base_directory` (`--base-dir`). From `state_directory`, the Daemon derives
 sibling `tools` (`LOCALMODELS_TOOLS_DIR`).
 
-The Daemon clears inherited `LOCALMODELS_STATE` and `LOCALMODELS_TOOLS_DIR`
-values before setting per-home isolated paths on tool calls. When the installer
+The Daemon clears inherited `LOCALMODELS_STATE`, `LOCALMODELS_TOOLS_DIR`,
+`SIMPLEX_REGION`, and `SIMPLEX_REGION_FILE` values before setting per-home
+isolated paths on tool calls. It passes `SIMPLEX_REGION` (`cn` or `global` only
+for an explicit env or saved `method: "user"` preference, otherwise `"auto"`)
+and never sets `SIMPLEX_REGION_FILE`, so `localmodels` exclusively owns
+`$LOCALMODELS_STATE/region.json` while Linger owns `<home>/installer/region.json`
+(used by `KitUpdater`, `SearchCustomHub`, and `download_source` commands;
+legacy `<home>/runtime/region.json` is consulted only for `method: "user"` and
+removed on convergence). When the installer
 recorded a shared tools directory in the sibling `tools-dir` file (a home from
 before per-home isolation), the Daemon reuses that directory as
 `LOCALMODELS_TOOLS_DIR`. No Bifrost gateway or port allocation is used.
@@ -382,10 +389,12 @@ before a Run, the downloaded model that Run's Agent names.
   `.pid` and `.pid.identity.json` receipts). While an adopted download or load
   job is active on disk with a verified live OS process identity (`job_disk.go`,
   rejecting symlinks, path traversal, and reused PIDs), the 2-second poll loop
-  reads progress directly from disk and publishes throttled snapshots with zero
-  Python forks; once the job finishes, disappears, records an error, or its OS
-  PID exits (or when on-disk job state is absent or malformed), the Daemon runs
-  one authoritative `Refresh` to reconcile terminal state. A failed status read
+  reads progress directly from disk (including optional `source` updates on
+  library, speech, and TTS download jobs) and publishes throttled snapshots
+  with zero Python forks; once the job finishes, disappears, records an error,
+  or its OS PID exits (or when on-disk job state is absent, malformed, or uses
+  an unknown future schema), the Daemon runs one authoritative `Refresh` to
+  reconcile terminal state. A failed status read
   (including the first one after connecting) is retried with backoff up to one
   minute until a read succeeds, so a transient failure never ends the watch.
 - Snapshots. `runner.local_models` carries `library-status/v1` mapped to
@@ -422,29 +431,34 @@ before a Run, the downloaded model that Run's Agent names.
   compatibly (unknown `engine` or out-of-range `concurrency` is omitted,
   `engine_label` is clipped) and sent only when `runner.welcome`'s
   `service_features` names `local_models_engine` (Computer 0.61.0 or later).
-  For a `loaded` model with a positive `effective_posture.slots`, the Daemon
-  clamps configured `concurrency` to `effective_posture.slots` whether or not
-  probing is enabled; when `effective_posture.slots` is `1`, it always reports
-  `concurrency: 1` (even if `concurrency` was unset) and skips probing without
-  overwriting cached multi-slot probe entries. Otherwise, when a `loaded` model
-  still has configured `concurrency > 1` after clamping, the Daemon runs a
-  one-time loopback concurrency probe
+  For a loaded PolyStrata model, the Daemon reads serving slots from loopback
+  `GET /v1/status`, with `GET /props` as a fallback within the same 300 ms
+  HTTP budget. It uses the deployment's bearer key when present, skips the
+  fallback on dial failure, and caches the lookup for the loaded endpoint and
+  configuration. A valid serving count sets `concurrency` on the same refresh
+  and takes precedence over the hardware cap, effective posture, and generation
+  probe.
+  With no serving count, models on discrete GPUs with total VRAM `<= 8 GiB`
+  report `concurrency: 1` and skip generation probing. For other loaded models,
+  positive `effective_posture.slots` bounds configured concurrency. A
+  single-slot posture reports `concurrency: 1` even if concurrency was unset
+  and leaves cached multi-slot probe entries intact. If configured concurrency
+  still exceeds one, the Daemon reuses a measured result or runs a one-time
+  loopback generation probe
   (persisting only measured results atomically in `concurrency-probes.json`
   under the local models cache directory, keyed by model ID, engine, engine
   label, pool, effective context tokens, effective slots and KV-cache
   quantization when loaded, configured concurrency, tool version, and probe
   version; looking up deploy auth bearer tokens and endpoint model names in
-  `<LOCALMODELS_STATE>/library/models/*.json` + `<deploy_dir>/api-key`). While
-  probing runs, the row is overlaid as `state: "loading"` with
+  `<LOCALMODELS_STATE>/library/models/*.json` + `<deploy_dir>/api-key`). Only
+  the generation probe overlays the loaded row as `state: "loading"` with
   `concurrency_probing: true` (sent only when `runner.welcome`'s
   `service_features` names `local_models_concurrency_probe`, Computer 0.64.0
   or later) and `EnsureLoaded` waits for probing to finish. A measured result
   sets `concurrency` (`1` or `2`); transient probe errors or timeouts are not
   cached, omit `concurrency` for that load so scheduling falls back to
   adaptive limits, and retry on the next load. Models with omitted or `<= 1`
-  configured concurrency skip probing. Models placed on discrete GPUs with total
-  VRAM `<= 8 GiB` are capped to `concurrency: 1` in the Daemon snapshot
-  (overriding configured or cached values) and skip probing.
+  configured concurrency skip generation probing.
   After a PolyStrata model (`engine` `"polystrata"` or `"strata"`) reaches
   `loaded` and any concurrency probe completes, the Daemon runs an asynchronous
   prefix warm-up: it fetches `GET <contentURL>/static-prefixes/v1`, opens a
@@ -538,17 +552,25 @@ before a Run, the downloaded model that Run's Agent names.
   setting `headers: {"Connection": "close"}`, setting
   `compat: {"supportsDeveloperRole": false}` on non-OpenAI/non-OpenRouter
   `openai-completions` models (both local and BYOK) so Pi sends `role: "system"`
-  instead of `role: "developer"`, and escaping any API key literal
+  instead of `role: "developer"`, detecting llama.cpp-compatible `/props`
+  `chat_template` thinking controls off the hot path (for BYOK endpoints,
+  `reasoning_effort` -> `thinkingLevelMap.off = "none"`, and for both BYOK and
+  local models, `enable_thinking` ->
+  `compat: {"thinkingFormat": "qwen-chat-template", "supportsReasoningEffort": false}`)
+  so `--thinking off` disables reasoning tokens where `"off"` is allowed, and
+  escaping any API key literal
   (`$` -> `$$`, leading `!` -> `$!`) so Pi never interprets shell commands or
   env vars. Each model's `pi_model`
   (`localmodels-lib-<slug>/<model_id>`) is passed through as `localmodels`
   reports it; the endpoint keeps only the loaded engine's `base_url`.
   `SyncLocalPiProfile` maps `"none"` in `pi_spec.efforts` to
-  `thinkingLevelMap["off"] = "none"` when declared, and writes
+  `thinkingLevelMap["off"] = "none"` when declared (leaving `"off"` omitted when
+  `qwen-chat-template` disables thinking via `chat_template_kwargs`), and writes
   `thinkingLevelMap["off"] = null` for thinking-capable local models whose
   `pi_spec.efforts` omits `"none"` (so Pi, catalog discovery, and live clamping
   disallow `"off"`/`"none"` instead of omitting `reasoning_effort`, while BYOK
-  leaves `"off"` unmapped and non-thinking models keep `reasoning: false`). It
+  leaves `"off"` unmapped unless probed as `reasoning_effort` and non-thinking
+  models keep `reasoning: false`). It
   also records each loaded model's resolved default effort in `settings.json`
   (`defaultThinkingLevel` and per-model `modelThinkingLevels`), repairing stale
   or unsupported saved levels and clamping equal-distance effort ties downward. Managed
@@ -571,9 +593,31 @@ do not expose the routes return a partial snapshot.
 `internal/localmodels/hub_search.go` (`SearchCustomHub`) searches Hugging Face
 and ModelScope in process. `hub=all` queries both with a short per-hub timeout
 and returns the successful side plus `Warnings` when the other is unreachable.
-China-region searches try `hf-mirror.com` before `huggingface.co`. Hub tokens
-stay in memory, are removed on cross-origin redirects, and are scrubbed from
-errors. Repo probe, custom download, and smoke-test stay on the Python CLI.
+Each search resolves its region once (`req.Region`, else `SIMPLEX_REGION`, else
+Linger's `<home>/installer/region.json` derived only from an absolute
+`LINGER_LOCALMODELS_STATE` plus legacy `runtime/region.json` `method: "user"`,
+defaulting to `global`), and China-region searches try `hf-mirror.com` before
+`huggingface.co`. Hub tokens stay in memory, are removed on cross-origin
+redirects, and are scrubbed from errors. Repo probe, custom download, and
+smoke-test stay on the Python CLI.
+
+## 2×2 Version-Skew Compatibility (`linger` × `localmodels`)
+
+Because `linger` and `simplex-localmodels` release independently (including
+in-place `KitUpdater` swaps), every boundary contract must remain safe across
+both `Old Linger + New kit` and `New Linger + Old kit`:
+
+- **Single-writer file ownership**: Linger never writes or deletes files owned
+  by `localmodels` (`$LOCALMODELS_STATE/region.json`, `runtime-index.json`,
+  `library/models/*.json`, `{library,speech,tts}/jobs/*`,
+  `{speech,tts}/runtime.json`); `localmodels` never writes Linger's private
+  `<home>/installer/region.json`.
+- **Additive-only decoders**: Go decoders for CLI JSON/JSONL and read-only disk
+  fast paths accept minimal older payloads missing optional fields (such as
+  omitted `source`, `sidecars`, or `capabilities`), ignore unknown
+  extra fields from newer releases, degrade unknown extensible enums safely,
+  and fall back to authoritative Python CLI `Refresh` on unknown future schema
+  versions (enforced by `skew_compat_test.go`).
 
 ## Model source
 
@@ -602,7 +646,16 @@ records cleanly identify loaded models (or prove none are loaded).
   `claude`/`codex` BYOK requests and persisted state normalize transparently to
   `pi`). `byok_probe.go` validates URL/path/protocol/key, probes the configured
   endpoint (`check`, sending only protocol-required fields and surfacing
-  sanitized upstream JSON error details on non-2xx responses), lists
+  sanitized upstream JSON error details on non-2xx responses), probes
+  `openai-chat` endpoints for `/props` thinking-control metadata and streaming
+  `response_format: json_schema` enforcement (`native_json_schema`:
+  `supported_streaming` vs `supported_buffered` vs `unsupported`, so streaming
+  `stream_deltas: true` voice calls only enable native `json_schema` when the
+  endpoint emits incremental SSE chunks while non-streaming background calls
+  enable it for both `supported_streaming` and `supported_buffered`; streaming
+  `stream_deltas: true` calls requesting `reasoning_effort: "none"` on probed
+  `reasoning_effort_none` BYOK endpoints promote to `"low"` so compact reasoning
+  stays in `reasoning_content` instead of leaking into spoken content), lists
   `<baseUrl><path>/models` (`models`), and persists
   `<state>/byok.json` via `privatefs`. Standard OpenAI Chat Completions,
   OpenAI Responses, and Anthropic Messages (`/v1/messages`) endpoints wire
@@ -615,7 +668,10 @@ records cleanly identify loaded models (or prove none are loaded).
   proxy so BYOK and local models coexist inside Pi. On startup,
   `ReconcileOnStartup` scrubs legacy Bifrost `CODEX_HOME`/`CLAUDE_CONFIG_DIR`
   and gateway fields from `model-source.json` in both BYOK and local modes,
-  migrates Pi to `<state>/pi-home/.pi/agent`, and starts the custom-path proxy
+  migrates Pi to `<state>/pi-home/.pi/agent`, performs one-time `/props`
+  thinking-control and `response_format: json_schema` backfills for legacy
+  private `openai-chat` `byok.json` files missing `thinking_control` or
+  `native_json_schema`, and starts the custom-path proxy
   if the saved BYOK endpoint requires path rewriting.
 - **Local mode**: unified on bundled Pi (`runtime: "pi"`), sharing
   `<state>/pi-home/.pi/agent` synchronized directly from `localmodels
@@ -770,6 +826,15 @@ heredoc (`internal/permission/shell_text.go`). Named variables such as `"$id"`,
   `MCP_UI_TOTAL_BLOCK_THRESHOLD = 6`), and blocks after 2 consecutive guard
   failures (`UI_NO_ACTION` / `UI_LOOP_GUARD`,
   `MCP_UI_GUARD_BLOCK_THRESHOLD = 2`) so repeated failing retries stop early.
+  The same guard also stops a Run that keeps making the same calls of Pi's own
+  tools and getting the same results, failing or not: when the last one, two or
+  three calls (tool and input) have come round with identical results 3 times
+  it adds one warning to the result, and after 5 rounds it blocks every call
+  of that round until the Run does something else (`REPEAT_LOOP_WARN_THRESHOLD = 3`,
+  `REPEAT_LOOP_BLOCK_THRESHOLD = 5`, `REPEAT_LOOP_MAX_PERIOD = 3`). A changed
+  input or result ends the count. `mcp__*` calls are not counted and start the
+  count over, since a UI or browser call can move something and still read the
+  same; calls made by a script (`parentToolCallId`) are ignored.
   `pi-mcp.mjs` also guards automatic `session_before_compact` runs (leaving
   `reason: "manual"` on Pi's native path) with a 3-tier token admission check
   (`estimateCompactionTokens`), bounded 2-attempt compaction retries using soft
@@ -1006,14 +1071,17 @@ sign-in is absent and `GEMINI_API_KEY` or `GOOGLE_API_KEY` is present).
   requires persisted turn or tool call IDs).
 - Background model calls (`execute` `model_invoke`, Computer 0.67.0 or later)
   run isolated headless `agy` (`--input-format text|stream-json --output-format stream-json`,
-  `--disable-slash-commands`, `--json-schema` for structured outputs, and a sealed
-  `PreToolUse` hook denying all tools or allowing only `finish` when `--json-schema`
-  is active) inside an isolated `--gemini_dir` seeded with user OAuth token and
-  settings while preserving `HOME`/`USERPROFILE` for OS keyring auth, leaving
-  `~/.gemini/antigravity-cli` untouched. Calls naming a `session_key` reuse
-  resident processes in `AntigravityModelSessions` (`model-invoke/antigravity-sessions`
-  under the state directory); workspace mode answers `unsupported`. Local Skill
-  scans and local models do not support Antigravity.
+  `--disable-slash-commands`, `--json-schema` for non-streaming structured outputs,
+  and a sealed `PreToolUse` hook denying all tools or allowing only `finish` when
+  `--json-schema` is active) inside an isolated `--gemini_dir` seeded with user OAuth
+  token and settings while preserving `HOME`/`USERPROFILE` for OS keyring auth, leaving
+  `~/.gemini/antigravity-cli` untouched. Streaming structured calls (`stream_deltas`,
+  such as cascaded live voice) omit `--json-schema` and embed the JSON schema once in
+  the cached instructions so `agy` streams `text_delta` incrementally instead of
+  buffering behind an internal `finish` tool call and `PreToolUse` hook subprocess.
+  Calls naming a `session_key` reuse resident processes in `AntigravityModelSessions`
+  (`model-invoke/antigravity-sessions` under the state directory); workspace mode
+  answers `unsupported`. Local Skill scans and local models do not support Antigravity.
 - The Gateway hello leaves out the Antigravity diagnostic while `agy` is not
   installed, so such a Computer still connects to an Agent Service released
   before Antigravity support. When `agy` is installed later, the next
@@ -2131,6 +2199,12 @@ with `schtasks /IT`.
 
 During development, `LINGER_COMPUTER_CUA_PATH` makes the Daemon use an already
 authorized Cua executable.
+
+`LINGER_COMPUTER_UI_FEATURES` (default `"all"`) controls the 10 CUA and
+Browser-Use runtime feature flags (`guide_v2`, `settle_v2`, `save_v2`,
+`ax_boost`, `browser_fast`, `mask`, `think_gears`, `micro_prefix`,
+`app_hints`, `pip`). Disable individual flags with `-<flag>` (for example
+`"-pip,-think_gears"`) or set `"off"` for a complete runtime rollback.
 
 Before delivery, still run `make check BASE=<target-branch>` from the repository
 root; it includes the Computer's fast checks.

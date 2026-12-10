@@ -102,6 +102,12 @@ export function composeExecutorFeatures(input: {
     agentName: ghost.agent.name,
     agent: ghost.agent,
     ...(record.roomKind !== undefined ? { roomKind: record.roomKind } : {}),
+    ...(record.roomChannel !== undefined
+      ? { roomChannel: record.roomChannel }
+      : {}),
+    ...(record.taskSkills !== undefined
+      ? { taskSkills: record.taskSkills }
+      : {}),
     capabilities: ghost.permissionReview ? ["permissionReview"] : [],
     ...(record.compactionState !== undefined
       ? { compactionState: record.compactionState }
