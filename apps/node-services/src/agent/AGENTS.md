@@ -141,6 +141,14 @@ take precedence.
   Agent Service stores no Skill bytes. TeamHub configuration still selects
   versions; cached bytes confer no authority. Do not reintroduce Run Tokens,
   Run grants, Run-scoped resource snapshots, staging, or checkpoint hooks.
+- A delegated AlterEgo reads its frozen Skill pointers and effort from its
+  Execution Context. The Context instructions put the Skill reminder after
+  the static prefix marker. The initial brief carries the same reminder in
+  its rendered input. Tasks combine the Skill effort with the Agent's effort
+  by taking the higher level, then step down to the nearest advertised level
+  when needed. These settings travel on the operation while Runner readiness
+  uses the Agent's base configuration. This adds no network round trip or
+  file walk before `provider_ready`.
 - Agent Memory files and the recall summary come from one published document
   read at Context activation. The read-only files are inline Context View
   content, retained with the View rather than backed by a shared directory.
@@ -236,11 +244,11 @@ take precedence.
   Daemon talking to an older Agent Service strips `concurrency_probing` from
   `LocalModel` rows. `ModelQueue` trusts `LocalModel.concurrency` only from
   Computers at or above `FIRST_LOCAL_MODELS_CONCURRENCY_PROBE_COMPUTER_VERSION`:
-  a verified `1` locks `{ initial: 1, max: 1 }`, while a verified `N >= 2`
-  starts at `{ initial: N, max: 8 }` and retains adaptive growth above `N`
-  (older Computers and unprobed/unmeasured loads fall back to
-  `{ initial: 1, max: 8 }`). Loading another model in the library does not drop
-  the endpoint to `1` or reset an existing learned limit.
+  a verified `N >= 1` pins the queue to `{ initial: N, max: N }`, disabling
+  adaptive growth and reductions. The cooldown gate applies to BYOK.
+  Older Computers and unmeasured loads use the adaptive range
+  `{ initial: 1, max: 8 }`. An already loaded model keeps its slot count while
+  another library model loads.
 - `local_models_external_holders`, `local_models_admission_v2`, and
   `local_model_loading_status` are advertised to every Computer (a Daemon
   ignores an unknown feature); a Daemon talking to an older Agent Service
@@ -312,11 +320,16 @@ take precedence.
   `fullyIdle: false` while native background tool calls remain open),
   `RunnerOperation` tracks `phase: "waiting_background"` and active
   `background_tools`, `ModelLease.suspend()` yields the `ModelQueue`
-  concurrency slot (`resume()` increments `active` immediately without waiting on
-  capacity, so a resumed Run may temporarily exceed the endpoint concurrency
-  limit), and incoming steers wake the session directly with `session/prompt`
-  while active turns receive steers via Antigravity's `PreInvocation` hook
-  (`injectSteps`).
+  concurrency slot. `ModelLease.resume()` reclaims it through the queue at the
+  Run's priority, subject to the endpoint's capacity and cooldown. Operation
+  events and acknowledgements continue while the lease waits. Only Runs
+  holding a slot can be asked to yield. On reconnect, retained running
+  Operations retry their model leases in priority order before the Gateway
+  wakes callers waiting for the Computer. Connection replacement clears old
+  model waiters before reconciliation, so a late close preserves the new
+  connection's queued resumes. Incoming steers wake the session directly with
+  `session/prompt` while active turns receive steers via Antigravity's
+  `PreInvocation` hook (`injectSteps`).
 - `dynamic_reasoning_efforts` is advertised to every Computer (a Daemon
   ignores an unknown feature); a Daemon filters `runner.hello` to the legacy
   seven-value set so older Agent Services accept it, and publishes the full
@@ -371,6 +384,16 @@ take precedence.
   answers 501 `LOCAL_TTS_STREAM_UNSUPPORTED` before sending anything, and Voice
   Runtime falls back to batch WAV synthesis (`local_tts_synthesize`, Computer
   0.73.0 or later).
+- `model_invoke_delta` in `runner.welcome`'s `service_features` is advertised
+  to every Computer (`>= 0.52.0`; a Daemon ignores unknown features). Sending
+  `stream_deltas` and `expected_session_instance_id` on `execute`
+  `model_invoke` and sending `context_id` on `local_tts_synthesize` /
+  `local_tts_stream` require Computer 0.78.0 or later
+  (`FIRST_MODEL_INVOKE_DELTA_COMPUTER_VERSION`). Below 0.78.0, `stream_deltas`
+  and `context_id` are omitted, and a `model_invoke` carrying
+  `expected_session_instance_id` fails fast before sending with
+  `session_mismatch: true` (so callers re-seed with full history rather than
+  running a delta-only turn context-free).
 - `execute` `download_source` goes only to Computer 0.75.0 or later
   (`FIRST_DOWNLOAD_SOURCE_COMPUTER_VERSION`). An older Computer closes the
   connection on a kind it cannot decode, so Agent Service refuses the command

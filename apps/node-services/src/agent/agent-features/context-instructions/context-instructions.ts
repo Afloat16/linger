@@ -1,9 +1,13 @@
 import type {
+  MetaRoomChannel,
+  MetaRoomKind,
+  TaskSkill,
+} from "../../executor/context-ref.js";
+import type {
   AgentRepresentedHuman,
   AgentSponsorIdentity,
   AgentType,
 } from "../../executor/types.js";
-import type { MetaRoomKind } from "../../executor/context-ref.js";
 import { renderAgentInstructions } from "../../prompt/agent-instructions.js";
 import { renderBehaviorPattern } from "../../prompt/behavior-pattern.js";
 import type { InstructionTier } from "../../prompt/instruction-tier.js";
@@ -12,6 +16,7 @@ import {
   isWindowsShellDialect,
   renderAlterEgoTaskContext,
   renderEnvironmentKnowledgeStatic,
+  renderTaskSkillReminder,
   type ShellDialect,
 } from "../../prompt/environment-knowledge.js";
 import { renderMetaInstructions } from "../../prompt/meta-instructions.js";
@@ -57,18 +62,22 @@ export type ExecutionContextDeveloperInstructionsInput =
           readonly contextKind: "meta";
           readonly roomId: string;
           readonly roomKind: MetaRoomKind;
+          readonly roomChannel?: MetaRoomChannel;
           readonly taskId?: never;
         }
       | {
           readonly contextKind: "alter_ego";
           readonly roomId?: never;
           readonly roomKind?: never;
+          readonly roomChannel?: never;
           readonly taskId: string;
+          readonly taskSkills?: readonly TaskSkill[];
         }
       | {
           readonly contextKind: "document";
           readonly roomId?: never;
           readonly roomKind?: never;
+          readonly roomChannel?: never;
           readonly taskId?: never;
         }
     );
@@ -97,6 +106,9 @@ export function assembleExecutionContextDeveloperInstructions(
       representedHuman,
       roomId: input.roomId,
       roomKind: input.roomKind,
+      ...(input.roomChannel !== undefined
+        ? { roomChannel: input.roomChannel }
+        : {}),
       connectedApps: input.connectedApps,
       connectedAppKeys: input.connectedAppKeys,
       connectableAppKeys: input.connectableAppKeys,
@@ -136,6 +148,9 @@ export function assembleExecutionContextDeveloperInstructions(
   ];
   if (input.contextKind === "alter_ego") {
     dynamicParts.push(renderAlterEgoTaskContext(input.taskId, compact));
+    if (input.taskSkills?.length) {
+      dynamicParts.push(renderTaskSkillReminder(input.taskSkills));
+    }
     const appSources = renderConnectedAppContextSources(
       input.connectedApps,
       input.connectedAppKeys,

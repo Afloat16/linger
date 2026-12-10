@@ -758,11 +758,34 @@ function contextRecord(context: RuntimeContext): ExecutionContextRecord {
       throw new Error("Meta Context is missing trusted Room kind");
   } else if (roomKind !== undefined)
     throw new Error("Room kind is allowed only for a Meta Context");
+  const roomChannel =
+    ref.kind === "meta" &&
+    (context.room_channel === "imessage" || context.room_channel === "wechat")
+      ? context.room_channel
+      : undefined;
+  const { task_skills: taskSkills, task_thinking_effort: taskThinkingEffort } =
+    context;
+  if (
+    ref.kind !== "alter_ego" &&
+    (taskSkills !== undefined || taskThinkingEffort !== undefined)
+  )
+    throw new Error(
+      "Task Skills and effort are allowed only for an AlterEgo Context",
+    );
   const sharedTaskScope = contextSharedTaskScope(ref, context);
   const compactionState = contextCompactionState(context.compaction_state);
   return Object.freeze({
     ref: Object.freeze({ ...ref }),
     ...(roomKind === undefined ? {} : { roomKind }),
+    ...(roomChannel === undefined ? {} : { roomChannel }),
+    ...(taskSkills === undefined
+      ? {}
+      : {
+          taskSkills: Object.freeze(
+            taskSkills.map((skill) => Object.freeze({ ...skill })),
+          ),
+        }),
+    ...(taskThinkingEffort === undefined ? {} : { taskThinkingEffort }),
     ...(sharedTaskScope === undefined ? {} : { sharedTaskScope }),
     targetResidency: context.target_residency,
     ...(context.terminal_reason !== undefined
