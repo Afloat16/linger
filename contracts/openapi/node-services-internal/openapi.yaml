@@ -1682,6 +1682,46 @@ paths:
                 $ref: ../components/common.yaml#/components/schemas/ErrorResponse
       security:
         - agentManagementBearer: []
+  /internal/v1/voice/live-llm/stream:
+    post:
+      tags: [Voice]
+      summary: Stream one foreground Standard Live LLM turn as Server-Sent Events
+      description: >-
+        Voice Runtime calls this internal endpoint on node-services for Standard
+        cascaded Live turns. Node Services forces minimum reasoning effort
+        (`effort: "none"`) and high interactive priority on the owner's Agent
+        Runtime, compacting tool definitions for Standard Live and streaming
+        `delta`, `tool_calls`, `done`, and `error` SSE events.
+      operationId: streamVoiceLiveLlm
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VoiceLiveLlmStreamRequest"
+      responses:
+        "200":
+          description: >-
+            Server-Sent Events (`text/event-stream`) emitting `delta`,
+            `tool_calls`, `done`, or `error` JSON payloads.
+          content:
+            text/event-stream:
+              schema:
+                type: string
+        "400":
+          $ref: ../components/common.yaml#/components/responses/BadRequest
+        "401":
+          $ref: ../components/common.yaml#/components/responses/Unauthenticated
+        "405":
+          description: Method not allowed.
+          content:
+            application/json:
+              schema:
+                $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+        "503":
+          $ref: ../components/common.yaml#/components/responses/ServiceUnavailable
+      security:
+        - agentManagementBearer: []
   /v1/local-computer-tools:call:
     post:
       operationId: callLocalComputerTool
@@ -1737,6 +1777,129 @@ paths:
           $ref: ../components/document-errors.yaml#/components/responses/DocumentInternalError
       security:
         - teamHubToRuntimeBearer: []
+  /v1/channels:reconcile:
+    post:
+      operationId: reconcileIMChannels
+      summary: Reconcile running IM channel adapters against TeamHub's enabled bindings.
+      responses:
+        "200":
+          description: Reconcile completed.
+          content:
+            application/json:
+              schema:
+                $ref: ../components/im-channels.yaml#/components/schemas/InternalIMChannelReconcileResult
+        "401":
+          $ref: ../components/common.yaml#/components/responses/Unauthenticated
+      security:
+        - agentManagementBearer: []
+  /v1/channels:wake:
+    post:
+      operationId: wakeIMChannels
+      summary: Wake IM channel bindings watching a Room so outbound replies deliver without waiting for the fallback poll.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ../components/im-channels.yaml#/components/schemas/InternalIMChannelWakeRequest
+      responses:
+        "204":
+          description: Wake accepted.
+        "400":
+          $ref: ../components/common.yaml#/components/responses/BadRequest
+        "401":
+          $ref: ../components/common.yaml#/components/responses/Unauthenticated
+        "413":
+          $ref: ../components/common.yaml#/components/responses/PayloadTooLarge
+      security:
+        - agentManagementBearer: []
+  /v1/channels/pairings:
+    post:
+      operationId: startNodeIMChannelPairing
+      summary: Start an interactive IM channel pairing flow on Node Services.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ../components/im-channels.yaml#/components/schemas/InternalIMChannelPairingStartRequest
+      responses:
+        "201":
+          description: Pairing session started.
+          content:
+            application/json:
+              schema:
+                $ref: ../components/im-channels.yaml#/components/schemas/InternalIMChannelPairingPollResult
+        "400":
+          $ref: ../components/common.yaml#/components/responses/BadRequest
+        "401":
+          $ref: ../components/common.yaml#/components/responses/Unauthenticated
+        "413":
+          $ref: ../components/common.yaml#/components/responses/PayloadTooLarge
+        "503":
+          $ref: ../components/common.yaml#/components/responses/ServiceUnavailable
+      security:
+        - agentManagementBearer: []
+  /v1/channels/pairings/{pairingId}:
+    parameters:
+      - name: pairingId
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+    get:
+      operationId: pollNodeIMChannelPairing
+      summary: Poll an active IM channel pairing session and return credentials once confirmed.
+      responses:
+        "200":
+          description: Current pairing session state.
+          content:
+            application/json:
+              schema:
+                $ref: ../components/im-channels.yaml#/components/schemas/InternalIMChannelPairingPollResult
+        "401":
+          $ref: ../components/common.yaml#/components/responses/Unauthenticated
+        "404":
+          $ref: ../components/common.yaml#/components/responses/NotFound
+      security:
+        - agentManagementBearer: []
+  /v1/channels/pairings/{pairingId}/verify-code:
+    parameters:
+      - name: pairingId
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+    post:
+      operationId: submitNodeIMChannelPairingVerifyCode
+      summary: Forward a verification code to an active IM channel pairing session.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ../components/im-channels.yaml#/components/schemas/IMChannelPairingVerifyRequest
+      responses:
+        "200":
+          description: Pairing status after submitting the verification code.
+          content:
+            application/json:
+              schema:
+                $ref: ../components/im-channels.yaml#/components/schemas/InternalIMChannelPairingPollResult
+        "400":
+          $ref: ../components/common.yaml#/components/responses/BadRequest
+        "401":
+          $ref: ../components/common.yaml#/components/responses/Unauthenticated
+        "404":
+          $ref: ../components/common.yaml#/components/responses/NotFound
+        "413":
+          $ref: ../components/common.yaml#/components/responses/PayloadTooLarge
+      security:
+        - agentManagementBearer: []
 components:
   securitySchemes:
     agentManagementBearer:
@@ -1911,6 +2074,7 @@ components:
       type: string
       enum:
         - approval
+        - voice_live
         - voice_ask
         - meeting_notes
         - memory
@@ -1920,6 +2084,7 @@ components:
         - insight
       x-enum-varnames:
         - ModelCallKindApproval
+        - ModelCallKindVoiceLive
         - ModelCallKindVoiceAsk
         - ModelCallKindMeetingNotes
         - ModelCallKindMemory
@@ -2240,6 +2405,15 @@ components:
           minimum: 1
           maximum: 10
           description: Result page of the same search; a response with nextPage has more.
+        output_budget_chars:
+          type: integer
+          minimum: 1200
+          maximum: 30000
+          description:
+            Optional cap on UTF-16 characters of JSON in the response, further
+            bounded by the owner's model budget. Tight callers such as live
+            voice use this so Memory lays out items, summaries and facts fairly
+            within one budget instead of downstream truncation.
     PersonalKnowledgeQueryResponse:
       type: object
       additionalProperties: false
@@ -3478,6 +3652,77 @@ components:
         result:
           type: object
           additionalProperties: true
+    VoiceLiveLlmToolDefinition:
+      type: object
+      additionalProperties: false
+      required:
+        - name
+        - description
+        - parameters
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 128
+        description:
+          type: string
+        parameters:
+          type: object
+          additionalProperties: true
+    VoiceLiveLlmStreamRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - tenant_id
+        - turn_key
+        - instructions
+        - input
+      properties:
+        tenant_id:
+          type: string
+          minLength: 1
+          maxLength: 200
+        owner_actor_id:
+          type: string
+          minLength: 1
+          maxLength: 200
+        agent_actor_id:
+          type: string
+          minLength: 1
+          maxLength: 200
+        session_key:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: Optional stateful Runtime thread key reused across Live turns.
+        expected_session_instance_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: Optional resident session instance ID required to continue a previously seeded session without amnesia.
+        turn_key:
+          type: string
+          minLength: 1
+          maxLength: 300
+        instructions:
+          type: string
+          maxLength: 500000
+        input:
+          type: string
+          minLength: 1
+          maxLength: 500000
+        tools:
+          type: array
+          maxItems: 64
+          items:
+            $ref: "#/components/schemas/VoiceLiveLlmToolDefinition"
+        timeout_ms:
+          type: integer
+          minimum: 1000
+          maximum: 60000
+        warmup:
+          type: boolean
+          description: True when pre-warming a resident Live session without expecting user-facing speech or tool calls.
   responses:
     MemoryError:
       description: Memory internal request failed.

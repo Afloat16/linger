@@ -306,6 +306,118 @@ describe("context-instructions feature", () => {
       }),
     ).toContain('"display_name":"Research Partner"');
   });
+
+  it("keeps Task Skills after the static marker", () => {
+    const { context } = makeTestFeatureContext({
+      ref: { kind: "alter_ego", agentId: "agent-1", taskId: "task-1" },
+    });
+    const facts = {
+      connectedApps: false,
+      connectedAppKeys: [],
+      connectableAppKeys: [],
+      instructionTier: "full" as const,
+    };
+    const features = [createContextInstructionsFeature()];
+    const baseline = composeContextFeatures({ context, features });
+    const selected = composeContextFeatures({
+      context: {
+        ...context,
+        taskSkills: [
+          {
+            name: "review-deck",
+            description: "Review slides.",
+            thinking_effort: "high",
+          },
+        ],
+      },
+      features,
+    });
+    const instructions = selected.contextInstructions(facts)!;
+    const reminder =
+      "<skill-reminder>\nThis Task requires the following Skills. Read each SKILL.md before starting and follow its workflow:\n- review-deck (`.agents/skills/review-deck/SKILL.md`): Review slides.\n</skill-reminder>";
+    expect(staticPrefixBeforeMarker(instructions)).toBe(
+      staticPrefixBeforeMarker(baseline.contextInstructions(facts)!),
+    );
+    expect(instructions.split(STATIC_PREFIX_END_MARKER)[1]).toContain(reminder);
+  });
+
+  it("appends external channel guidance only for channel Rooms", () => {
+    const facts = {
+      connectedApps: true,
+      connectedAppKeys: [],
+      connectableAppKeys: [],
+      instructionTier: "full" as const,
+    };
+
+    const normal = composeContextFeatures({
+      context: makeTestFeatureContext({
+        roomKind: "direct",
+        agent: { name: "Research Partner", instructions: "be helpful" },
+      }).context,
+      features: [createContextInstructionsFeature()],
+    }).contextInstructions(facts)!;
+    expect(normal).not.toContain("External messaging channel");
+    expect(normal).not.toContain("html_fragment");
+
+    const wechat = composeContextFeatures({
+      context: makeTestFeatureContext({
+        roomKind: "direct",
+        roomChannel: "wechat",
+        agent: { name: "Research Partner", instructions: "be helpful" },
+      }).context,
+      features: [createContextInstructionsFeature()],
+    }).contextInstructions(facts)!;
+    expect(wechat).toContain("External messaging channel (WeChat)");
+    expect(wechat).toContain("html_fragment");
+    expect(wechat).not.toContain("Document cards as PDF");
+
+    const fullIMessage = composeContextFeatures({
+      context: makeTestFeatureContext({
+        roomKind: "direct",
+        roomChannel: "imessage",
+        agent: { name: "Research Partner", instructions: "be helpful" },
+      }).context,
+      features: [createContextInstructionsFeature()],
+    }).contextInstructions(facts)!;
+    expect(fullIMessage).toContain("External messaging channel (iMessage)");
+    expect(fullIMessage).toContain("Document cards as PDF");
+    expect(fullIMessage).toContain("uploaded file attachments unchanged");
+
+    const compactIMessage = composeContextFeatures({
+      context: makeTestFeatureContext({
+        roomKind: "direct",
+        roomChannel: "imessage",
+        agent: { name: "Research Partner", instructions: "be helpful" },
+      }).context,
+      features: [createContextInstructionsFeature()],
+    }).contextInstructions({ ...facts, instructionTier: "compact" })!;
+    expect(compactIMessage).toContain("External channel (iMessage)");
+    expect(compactIMessage).toContain("html_fragment");
+    expect(compactIMessage).toContain("Document cards as PDF");
+
+    const minimalIMessage = composeContextFeatures({
+      context: makeTestFeatureContext({
+        roomKind: "direct",
+        roomChannel: "imessage",
+        agent: { name: "Research Partner", instructions: "be helpful" },
+      }).context,
+      features: [createContextInstructionsFeature()],
+    }).contextInstructions({ ...facts, instructionTier: "minimal" })!;
+    expect(minimalIMessage).toContain("External channel (iMessage)");
+    expect(minimalIMessage).toContain("Document cards as PDF");
+
+    const minimalWeChat = composeContextFeatures({
+      context: makeTestFeatureContext({
+        roomKind: "direct",
+        roomChannel: "wechat",
+        agent: { name: "Research Partner", instructions: "be helpful" },
+      }).context,
+      features: [createContextInstructionsFeature()],
+    }).contextInstructions({ ...facts, instructionTier: "minimal" })!;
+    expect(minimalWeChat).toContain("External channel (WeChat)");
+    expect(minimalWeChat).toContain("html_fragment");
+    expect(minimalWeChat).not.toContain("Document cards as PDF");
+  });
 });
 
 function staticPrefixBeforeMarker(instructions: string): string {

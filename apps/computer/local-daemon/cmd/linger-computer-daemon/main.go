@@ -443,17 +443,22 @@ func run(args []string) (resultErr error) {
 		if computer.Desktop != nil {
 			cuaSocket = computer.Desktop.CuaSocket
 		}
+		uiFeatures := computer.UIFeatures
 		toolManager, err = localtools.New(localtools.Options{
 			StateDirectory: computer.StateDirectory, Environment: providerEnvironment,
 			NodePath: toolInstallation.NodePath, PlaywrightEntry: toolInstallation.PlaywrightEntry, CuaPath: cuaPath,
 			ComputerID: computer.ComputerID, DisplayName: computer.DisplayName,
 			NativeHostExecutable: localtools.ResolveNativeHostExecutable(executable),
 			CuaEmbedded:          cuaSocket != "", CuaSocket: cuaSocket,
+			UIFeatures: &uiFeatures,
 		})
 		if err != nil {
 			return err
 		}
 		toolBinder, piExtension = toolManager, toolInstallation.PiExtension
+		if computer.UIFeatures.GuideV2 {
+			resolver.CodexDirectGuide = localtools.CodexUIExecDirectGuide
+		}
 		if runtime.GOOS == "darwin" {
 			resolver.ToolGuide = localtools.MacToolGuide
 		} else if runtime.GOOS == "linux" {
@@ -565,11 +570,15 @@ func run(args []string) (resultErr error) {
 		return catalogs
 	}
 	codexModelSessions := &provider.CodexSessions{Root: filepath.Join(computer.StateDirectory, "model-invoke", "codex-sessions")}
+	claudeModelSessions := &provider.ClaudeSessions{Root: filepath.Join(computer.StateDirectory, "model-invoke", "claude-sessions")}
 	antigravityModelSessions := &provider.AntigravitySessions{Root: filepath.Join(computer.StateDirectory, "model-invoke", "antigravity-sessions")}
+	piModelSessions := &provider.PiSessions{Root: filepath.Join(computer.StateDirectory, "model-invoke", "pi-sessions")}
 	antigravityHome, _ := localworkspace.AntigravitySourceHome(providerEnvironment)
 	downloadSourceFile := ""
+	legacyDownloadSourceFile := ""
 	if localModelsTool != nil {
-		downloadSourceFile = localmodels.RegionFile(localModelsTool.StateDirectory)
+		downloadSourceFile = localmodels.InstallerRegionFile(localModelsTool.StateDirectory)
+		legacyDownloadSourceFile = localmodels.LegacyRuntimeRegionFile(localModelsTool.StateDirectory)
 	}
 	var daemonWindowsGitBash *bool
 	if runtime.GOOS == "windows" {
@@ -600,27 +609,32 @@ func run(args []string) (resultErr error) {
 			ManagedPiRoots:        managedPiRoots.Roots,
 			WithPiSettingsSync:    withPiSettingsSync,
 			ShellTextHook:         executable,
+			UIFeaturesJSON:        computer.UIFeatures.EncodeJSON(),
+			DisableMicroPrefix:    !computer.UIFeatures.MicroPrefix,
 		}, OperationResolver: resolver,
 		Ledger: daemon.NewMemoryLedger(), Registrations: registrationStore, Assignments: assignmentStore, ContextViews: views,
 		LocalSkills: localSkills, LocalTools: toolBinder,
 		BrowserConnections: browserConnections, Owners: owners,
-		ComputerPermissions: localtools.NewComputerPermissions(permissionOptions),
-		CLICredentials:      cliCredentials,
-		TeamHubCLIBin:       teamhubBin,
-		WindowsGitBash:      daemonWindowsGitBash,
-		LocalModels:         localModels,
-		DownloadSourceFile:  downloadSourceFile,
-		DownloadSourceEnv:   baseProviderEnvironment,
-		LocalSpeech:         localSpeech,
-		LocalTts:            localTts,
-		ModelSource:         modelSource,
+		ComputerPermissions:      localtools.NewComputerPermissions(permissionOptions),
+		CLICredentials:           cliCredentials,
+		TeamHubCLIBin:            teamhubBin,
+		WindowsGitBash:           daemonWindowsGitBash,
+		LocalModels:              localModels,
+		DownloadSourceFile:       downloadSourceFile,
+		LegacyDownloadSourceFile: legacyDownloadSourceFile,
+		DownloadSourceEnv:        baseProviderEnvironment,
+		LocalSpeech:              localSpeech,
+		LocalTts:                 localTts,
+		ModelSource:              modelSource,
 		ModelInvoker: provider.ModelInvoker{
 			TempBase:            operationTempBase,
 			StableWorkDir:       filepath.Join(computer.StateDirectory, "model-invoke", "work"),
 			ClaudeConfigRoot:    filepath.Join(computer.StateDirectory, "model-invoke", "claude", ".claude"),
 			PiMCPExtension:      piExtension,
 			CodexSessions:       codexModelSessions,
+			ClaudeSessions:      claudeModelSessions,
 			AntigravitySessions: antigravityModelSessions,
+			PiSessions:          piModelSessions,
 			RuntimeHomeRoot:     filepath.Join(computer.StateDirectory, "runtime-homes"),
 			Lookup: func(ctx context.Context, runtimeType string) (provider.ModelInvokeRuntime, bool, error) {
 				installed, ok, err := providerCatalog.Lookup(ctx, runtimeType)
