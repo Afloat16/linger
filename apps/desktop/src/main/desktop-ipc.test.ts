@@ -45,8 +45,10 @@ const fixture = async (
     withV2Updaters?: boolean;
     changelog?: ChangelogReader;
     shellVersion?: string;
+    withIMessage?: boolean;
   } = {},
 ) => {
+  const withIMessage = options.withIMessage ?? false;
   const permissionCalls: string[] = [];
   const permissions = {
     permissions: {
@@ -77,9 +79,13 @@ const fixture = async (
     ),
   };
   let updateState: UpdateState = { kind: "idle" };
+  let shellProgress:
+    | { version: string; bytesDownloaded: number; bytesTotal: number }
+    | undefined;
   const updater = {
     ...stubModule("Updater"),
     state: () => updateState,
+    downloadProgress: () => shellProgress,
     install: vi.fn(async () => {}),
     check: vi.fn(async () => {}),
   };
@@ -157,6 +163,12 @@ const fixture = async (
     webContents: () => webContents,
     show: vi.fn(),
   };
+  const imessage = {
+    ...stubModule("IMessage"),
+    refresh: vi.fn(async () => ({ enabled: false })),
+    set: vi.fn(() => ({ ok: true })),
+    act: vi.fn(async () => ({ enabled: false })),
+  };
   const bus = new EventBus();
   const language = new LanguageModule({ systemLanguages: () => ["en-US"] });
   const host = testHost(
@@ -174,6 +186,7 @@ const fixture = async (
         ? [bundleUpdater as never, orchestrator as never]
         : []),
       local as never,
+      ...(withIMessage ? [imessage as never] : []),
       new DesktopIpcModule({
         defaultDisplayName: "Desk",
         ...(options.shellVersion ? { shellVersion: options.shellVersion } : {}),
@@ -183,6 +196,7 @@ const fixture = async (
         artifactFolders,
         piPrewarmer,
         ...(options.changelog ? { changelog: options.changelog } : {}),
+        imessage: withIMessage,
       }),
     ],
     { serverUrl: SERVER, ...options.config },
@@ -211,7 +225,16 @@ const fixture = async (
     );
   const setUpdate = (state: UpdateState) => {
     updateState = state;
+    if (state.kind !== "downloading") shellProgress = undefined;
     bus.emit("update.changed", state.kind);
+  };
+  const setShellProgress = (progress: {
+    version: string;
+    bytesDownloaded: number;
+    bytesTotal: number;
+  }) => {
+    shellProgress = progress;
+    bus.emit("update.progress");
   };
   const setBundleUpdate = (state: BundleUpdaterState, succeeded?: boolean) => {
     bundleState = state;
@@ -232,6 +255,7 @@ const fixture = async (
     piPrewarmer,
     permissionCalls,
     permissions,
+    imessage,
     language,
     local,
     power,
@@ -240,6 +264,7 @@ const fixture = async (
     orchestrator,
     send,
     setUpdate,
+    setShellProgress,
     setBundleUpdate,
     setOrchestrator,
     invoke,
@@ -412,6 +437,37 @@ describe("DesktopIpcModule updates", () => {
     await f.host.stop("quit");
     f.setUpdate({ kind: "idle" });
     expect(f.send).toHaveBeenCalledTimes(3);
+  });
+
+  it("pushes live Shell download byte progress over update.progress", async () => {
+    const f = await fixture();
+    f.setUpdate({ kind: "downloading", version: "0.2.4-canary.2" });
+    f.setShellProgress({
+      version: "0.2.4-canary.2",
+      bytesDownloaded: 180_000_000,
+      bytesTotal: 360_000_000,
+    });
+    expect(await f.invoke(IPC.updateState)).toEqual({
+      kind: "downloading",
+      version: "0.2.4-canary.2",
+      scope: "shell",
+      progress: {
+        bytesDownloaded: 180_000_000,
+        bytesTotal: 360_000_000,
+        changedModules: ["shell"],
+      },
+    });
+    expect(f.send).toHaveBeenLastCalledWith(IPC.updateStateEvent, {
+      kind: "downloading",
+      version: "0.2.4-canary.2",
+      scope: "shell",
+      progress: {
+        bytesDownloaded: 180_000_000,
+        bytesTotal: 360_000_000,
+        changedModules: ["shell"],
+      },
+    });
+    await f.host.stop("quit");
   });
 
   it("installs and checks through the updater the tray uses", async () => {
@@ -1014,6 +1070,54 @@ describe("DesktopIpcModule voiceWindow", () => {
       "Not allowed",
     );
     expect(f.windows.show).toHaveBeenCalledOnce();
+    await f.host.stop("quit");
+  });
+});
+
+describe("DesktopIpcModule iMessage", () => {
+  it("registers no iMessage channels without the module", async () => {
+    const f = await fixture();
+    expect(handlers.has(IPC.imessageStatus)).toBe(false);
+    expect(handlers.has(IPC.imessageSet)).toBe(false);
+    await f.host.stop("quit");
+  });
+
+  it("rejects other origins and bad input", async () => {
+    const f = await fixture({}, { withIMessage: true });
+    const evil = "https://evil.example.com";
+    expect(() => f.invoke(IPC.imessageStatus, evil)).toThrow("Not allowed");
+    expect(() => f.invoke(IPC.imessageSet, evil, { enabled: true })).toThrow(
+      "Not allowed",
+    );
+    expect(() => f.invoke(IPC.imessageAct, evil, "retry_install")).toThrow(
+      "Not allowed",
+    );
+    expect(() =>
+      f.invoke(IPC.imessageSet, SERVER, { enabled: "yes" }),
+    ).toThrow();
+    expect(() => f.invoke(IPC.imessageSet, SERVER, { extra: 1 })).toThrow();
+    expect(() => f.invoke(IPC.imessageSet, SERVER, { handles: [1] })).toThrow();
+    expect(() => f.invoke(IPC.imessageAct, SERVER, "run_shell")).toThrow();
+    expect(f.imessage.set).not.toHaveBeenCalled();
+    expect(f.imessage.act).not.toHaveBeenCalled();
+    await f.host.stop("quit");
+  });
+
+  it("passes valid calls to the module and pushes its changes", async () => {
+    const f = await fixture({}, { withIMessage: true });
+    await f.invoke(IPC.imessageStatus);
+    expect(f.imessage.refresh).toHaveBeenCalledOnce();
+    f.invoke(IPC.imessageSet, SERVER, { enabled: true, handles: ["a@b.co"] });
+    expect(f.imessage.set).toHaveBeenCalledWith({
+      enabled: true,
+      handles: ["a@b.co"],
+    });
+    await f.invoke(IPC.imessageAct, SERVER, "request_automation");
+    expect(f.imessage.act).toHaveBeenCalledWith("request_automation");
+    f.bus.emit("imessage.changed", { enabled: true } as never);
+    expect(f.send).toHaveBeenLastCalledWith(IPC.imessageStatusEvent, {
+      enabled: true,
+    });
     await f.host.stop("quit");
   });
 });

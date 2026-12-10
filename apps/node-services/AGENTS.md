@@ -3,17 +3,18 @@
 ## Boundary
 
 - This app is one deployable Node process that hosts roles. The roles are `memory`, `llm-wiki`, `agent` (the Agent Service),
-  `document`, and `voice`.
-- `agent`, `memory`, and `llm-wiki` share one HTTP listener
+  `document`, `voice`, and `channels`.
+- `agent`, `memory`, `llm-wiki`, and `channels` share one HTTP listener
   (`src/http-host.ts`, `NODE_SERVICES_HTTP_ADDRESS` as `host:port`,
   default `127.0.0.1:4319`; `DOCUMENT_RUNTIME_HTTP_ADDRESS`, default
   `127.0.0.1:4321`, for the Document Runtime). Each role mounts its own path prefixes: Agent
   `/v1/`, `/internal/v1/voice/local-asr/transcribe`,
-  `/internal/v1/voice/local-tts/synthesize`, and
-  `/internal/v1/voice/local-tts/stream` (plus the
+  `/internal/v1/voice/local-tts/synthesize`,
+  `/internal/v1/voice/local-tts/stream`, and
+  `/internal/v1/voice/live-llm/stream` (plus the
   `/v1/runner-gateway` WebSocket upgrade; Voice owns the `/v1/voice-bridge`
   upgrade),
-  Memory `/internal/v1/`, LLM Wiki `/v0/document-normalizations`
+  Channels `/v1/channels`, Memory `/internal/v1/`, LLM Wiki `/v0/document-normalizations`
   and `/internal/v1/wiki-refreshes/`; the longest prefix wins. Prefixes must
   not collide. The host alone answers `/healthz` (process alive), `/startupz`
   (every selected role started), and `/readyz` (started and every mounted
@@ -27,21 +28,41 @@
   a producer may reuse its backing buffer before delivering the next chunk.
 - The `document` role keeps its own port (4321 by default) on its own worker
   thread (`src/document/main.ts`) because it installs jsdom globals and
-  replaces the global `Request`/`Response`. The `voice` role supervises separate ASR, recorder and Live child processes, each on a health port the system offers when it starts (`VOICE_WORKER_PORT`); it does not run audio jobs on the main thread. Voice workers follow TeamHub's effective provider keys (`GET /internal/v1/voice/provider-keys` with the `voice-runtime` credential): either a Soniox key or `local_asr_enabled` (never sent while TeamHub's `LINGER_LOCAL_SPEECH` is off) runs ASR and recorder (injecting `NODE_SERVICES_INTERNAL_URL`, `NODE_SERVICES_INTERNAL_TOKEN`, and optional `VOICE_LOCAL_ASR_URL` into the ASR child), while an xAI key runs Live independently. The role reconciles at startup (retrying a failed initial reconcile with exponential backoff starting at 1 second until the first reconcile succeeds or backoff reaches the 60-second poll interval), on TeamHub's `POST /v1/voice/workers:reconcile` (`node-services-internal` bearer), and every 60 seconds, so workers start, drain, or restart with a new key without restarting node-services. The reconcile route answers `{ready}` only after every wanted worker's health port reports it registered with LiveKit, or after 20 seconds, so TeamHub answers a key save once a voice session can be dispatched. Keys reach a worker only through its environment; a failed key fetch leaves the running workers unchanged. When `LIVEKIT_URL` is a plain loopback `ws:` or `http:` endpoint, worker spawns strip `HTTP_PROXY`, `http_proxy`, `ALL_PROXY`, and `all_proxy` via `@linger/service-kit/node` so the native LiveKit client connects directly while preserving `HTTPS_PROXY`/`NO_PROXY` for outbound cloud providers. The role also runs the Voice Bridge worker (`start --bridge`) whenever it runs, with no provider key: it gets a random per-process `VOICE_BRIDGE_TOKEN`, restarts after a crash like the others, and is not part of readiness or the reconcile answer. The role proxies the `/v1/voice-bridge` WebSocket upgrade, which only the `node-services-internal` bearer opens, to that worker message for message (`src/voice/bridge-proxy.ts`), passing on the Mobile Gateway's `X-Linger-Phone-Id`. Other roles run on the main thread
+  replaces the global `Request`/`Response`. The `voice` role supervises separate ASR, recorder and Live child processes, each on a health port the system offers when it starts (`VOICE_WORKER_PORT`); it does not run audio jobs on the main thread. Voice workers follow TeamHub's effective provider keys (`GET /internal/v1/voice/provider-keys` with the `voice-runtime` credential): either a Soniox key or `local_asr_enabled` (never sent while TeamHub's `LINGER_LOCAL_SPEECH` is off) runs ASR and recorder (injecting `NODE_SERVICES_INTERNAL_URL`, `NODE_SERVICES_INTERNAL_TOKEN`, and optional `VOICE_LOCAL_ASR_URL` into the ASR child), while either an xAI key or Standard cascaded Live readiness (ASR + local TTS) runs the Live worker (receiving `NODE_SERVICES_INTERNAL_URL` and `NODE_SERVICES_INTERNAL_TOKEN` for `/internal/v1/voice/live-llm/stream` and local speech/TTS relays). The role reconciles at startup (retrying a failed initial reconcile with exponential backoff starting at 1 second until the first reconcile succeeds or backoff reaches the 60-second poll interval), on TeamHub's `POST /v1/voice/workers:reconcile` (`node-services-internal` bearer), and every 60 seconds, so workers start, drain, or restart with a new key without restarting node-services. The reconcile route answers `{ready}` only after every wanted worker's health port reports it registered with LiveKit, or after 20 seconds, so TeamHub answers a key save once a voice session can be dispatched. Keys reach a worker only through its environment; a failed key fetch leaves the running workers unchanged. When `LIVEKIT_URL` is a plain loopback `ws:` or `http:` endpoint, worker spawns strip `HTTP_PROXY`, `http_proxy`, `ALL_PROXY`, and `all_proxy` via `@linger/service-kit/node` so the native LiveKit client connects directly while preserving `HTTPS_PROXY`/`NO_PROXY` for outbound cloud providers. The role also runs the Voice Bridge worker (`start --bridge`) whenever it runs, with no provider key: it gets a random per-process `VOICE_BRIDGE_TOKEN`, restarts after a crash like the others, and is not part of readiness or the reconcile answer. The role proxies the `/v1/voice-bridge` WebSocket upgrade, which only the `node-services-internal` bearer opens, to that worker message for message (`src/voice/bridge-proxy.ts`), passing on the Mobile Gateway's `X-Linger-Phone-Id`. Other roles run on the main thread
   and must not install process globals.
 - `NODE_SERVICES_ROLES` selects roles as a comma-separated list. An unset or
   empty value starts every role; an unknown role fails startup. Selected roles
-  always start in the order `memory`, `llm-wiki`, `agent`, `voice`, `document`,
-  except that when `document` is selected, its worker thread launches eagerly
-  alongside the earlier roles and is awaited in its normal `document` slot (and
-  cleanly stopped if an earlier role fails or startup aborts), preserving the
-  exact `running` order so shutdown starts media draining immediately while
-  other roles stop in reverse (`document` first). Passing `--wait-teamhub` to
-  `src/main.ts` (as `scripts/dev-supervisor.ts --compiled` does so `dist/main.js`
-  boots immediately alongside TeamHub instead of blocking before spawn) waits
-  for TeamHub's `/healthz` (`src/teamhub-health.ts`) once, just before the first
-  TeamHub-dependent role (`agent` or `voice`), while `memory`, `llm-wiki`, and
-  the eager `document` worker start in parallel with TeamHub.
+  always start in the order `memory`, `llm-wiki`, `agent`, `voice`, `channels`,
+  `document`, except that when `document` is selected, its worker thread
+  launches eagerly alongside the earlier roles and is awaited in its normal
+  `document` slot (and cleanly stopped if an earlier role fails or startup
+  aborts), preserving the exact `running` order so shutdown starts media
+  draining immediately while other roles stop in reverse (`document` first).
+  Passing `--wait-teamhub` to `src/main.ts` (as `scripts/dev-supervisor.ts
+--compiled` does so `dist/main.js` boots immediately alongside TeamHub
+  instead of blocking before spawn) waits for TeamHub's `/healthz`
+  (`src/teamhub-health.ts`) once, just before the first TeamHub-dependent role
+  (`agent`, `voice`, or `channels`), while `memory`, `llm-wiki`, and the eager
+  `document` worker start in parallel with TeamHub.
+- The `channels` role mounts `/v1/channels` on the shared HTTP listener and
+  supervises network IM protocol adapters (currently WeChat ClawBot over iLink
+  v2.4.10 long-polling and AES-128-ECB CDN media with allowlisted HTTPS URL
+  checks and streaming byte caps). It holds no local state on disk:
+  credentials, adapter cursors, outbound Room watermarks, and pending
+  question/approval cards live in TeamHub (`im_channel_bindings`) and are read
+  over `teamhub-internal` on startup, `POST /v1/channels:reconcile`, and
+  periodic fallback polls. Because each enabled binding maintains an active
+  upstream long-polling session and interactive QR pairing state lives in the
+  supervising process, the `channels` role runs as a single active replica
+  (either one `node-services` instance or a dedicated single-replica
+  `NODE_SERVICES_ROLES=channels` deployment when scaling stateless roles
+  horizontally); TeamHub itself seals pairing tokens statelessly with
+  `secretbox` so multiple TeamHub replicas can front that supervisor. Card stepping (`advancePendingCard`) and quoted-reply
+  matching (`matchQuotedRoomMessage`) use `@linger/service-kit/channel-bridge`
+  as the single source of truth across server and desktop channels. Meta
+  contexts for channel Rooms carry `room_channel` from TeamHub so the Agent
+  avoids interactive HTML chat cards and reaction-only acknowledgments in
+  external messaging channels without altering normal Rooms.
   Background work that uses a later role's seam starts from the role's
   `started()`, which the host calls once every selected role has started, and
   stops from `stopping()`, called before the first role stops: Memory's

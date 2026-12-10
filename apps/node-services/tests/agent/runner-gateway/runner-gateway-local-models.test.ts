@@ -15,6 +15,7 @@ import {
   LocalComputerOfflineError,
   LocalModelUnavailableError,
 } from "../../../src/agent/runner-gateway/local-computer-management.js";
+import { CONSTRAINED_LOCAL_FOREGROUND_QUIET_MS } from "../../../src/agent/runner-gateway/model-queue.js";
 import { type RunnerGatewayConnection } from "../../../src/agent/runner-gateway/runner-gateway.js";
 import { TeamHubRuntimeStateError } from "../../../src/agent/executor/teamhub-runtime-state-client.js";
 import {
@@ -239,6 +240,7 @@ describe("Runner Gateway local models", () => {
         "local_models_kit_current_engines",
         "local_models_engine_upgrade",
         "byok_concurrency",
+        "model_invoke_delta",
       ],
     ],
     [
@@ -278,6 +280,7 @@ describe("Runner Gateway local models", () => {
         "local_models_kit_current_engines",
         "local_models_engine_upgrade",
         "byok_concurrency",
+        "model_invoke_delta",
       ],
     ],
     [
@@ -316,6 +319,7 @@ describe("Runner Gateway local models", () => {
         "local_models_kit_current_engines",
         "local_models_engine_upgrade",
         "byok_concurrency",
+        "model_invoke_delta",
       ],
     ],
     [
@@ -354,6 +358,7 @@ describe("Runner Gateway local models", () => {
         "local_models_kit_current_engines",
         "local_models_engine_upgrade",
         "byok_concurrency",
+        "model_invoke_delta",
       ],
     ],
     [
@@ -391,6 +396,7 @@ describe("Runner Gateway local models", () => {
         "local_models_kit_current_engines",
         "local_models_engine_upgrade",
         "byok_concurrency",
+        "model_invoke_delta",
       ],
     ],
     [
@@ -428,6 +434,7 @@ describe("Runner Gateway local models", () => {
         "local_models_kit_current_engines",
         "local_models_engine_upgrade",
         "byok_concurrency",
+        "model_invoke_delta",
       ],
     ],
     [
@@ -465,6 +472,7 @@ describe("Runner Gateway local models", () => {
         "local_models_kit_current_engines",
         "local_models_engine_upgrade",
         "byok_concurrency",
+        "model_invoke_delta",
       ],
     ],
     [
@@ -501,6 +509,7 @@ describe("Runner Gateway local models", () => {
         "local_models_kit_current_engines",
         "local_models_engine_upgrade",
         "byok_concurrency",
+        "model_invoke_delta",
       ],
     ],
     [
@@ -536,6 +545,7 @@ describe("Runner Gateway local models", () => {
         "local_models_kit_current_engines",
         "local_models_engine_upgrade",
         "byok_concurrency",
+        "model_invoke_delta",
       ],
     ],
     [
@@ -571,6 +581,7 @@ describe("Runner Gateway local models", () => {
         "local_models_kit_current_engines",
         "local_models_engine_upgrade",
         "byok_concurrency",
+        "model_invoke_delta",
       ],
     ],
     [
@@ -605,6 +616,7 @@ describe("Runner Gateway local models", () => {
         "local_models_kit_current_engines",
         "local_models_engine_upgrade",
         "byok_concurrency",
+        "model_invoke_delta",
       ],
     ],
     [
@@ -639,6 +651,7 @@ describe("Runner Gateway local models", () => {
         "local_models_kit_current_engines",
         "local_models_engine_upgrade",
         "byok_concurrency",
+        "model_invoke_delta",
       ],
     ],
     [
@@ -672,6 +685,7 @@ describe("Runner Gateway local models", () => {
         "local_models_kit_current_engines",
         "local_models_engine_upgrade",
         "byok_concurrency",
+        "model_invoke_delta",
       ],
     ],
     [
@@ -705,6 +719,7 @@ describe("Runner Gateway local models", () => {
         "local_models_kit_current_engines",
         "local_models_engine_upgrade",
         "byok_concurrency",
+        "model_invoke_delta",
       ],
     ],
     ["0.51.0", undefined],
@@ -1167,9 +1182,14 @@ describe("runner.local_models concurrency probing and ModelQueue wiring", () => 
     return { gateway, connection, sent };
   };
 
-  it("holds ModelQueue at 1 while concurrency_probing and admits 2 once probed loaded snapshot arrives", async () => {
+  it.for([16, 24])("schedules Pi on a %d GiB GPU", async (gib, context) => {
+    vi.useFakeTimers();
+    context.onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const { gateway, connection } = await connectWithPi();
     const base = snapshot("v1");
+    base.pools[0]!.total_bytes = gib * 1024 ** 3;
     const probingModel = {
       ...base.models[0]!,
       state: "loading" as const,
@@ -1236,7 +1256,7 @@ describe("runner.local_models concurrency probing and ModelQueue wiring", () => 
         wikiAdmitted = true;
         return lease;
       });
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    await vi.advanceTimersByTimeAsync(0);
     expect(secondAdmitted).toBe(false);
     expect(wikiAdmitted).toBe(false);
 
@@ -1265,14 +1285,24 @@ describe("runner.local_models concurrency probing and ModelQueue wiring", () => 
     ).toBe(2);
 
     const second = await secondPromise;
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    await vi.advanceTimersByTimeAsync(0);
     expect(wikiAdmitted).toBe(false);
 
     first.release({ outcome: "completed" });
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    await vi.advanceTimersByTimeAsync(10);
     expect(wikiAdmitted).toBe(false);
 
     second.release({ outcome: "completed" });
+    if (gib === 16) {
+      await vi.advanceTimersByTimeAsync(
+        CONSTRAINED_LOCAL_FOREGROUND_QUIET_MS - 1,
+      );
+      expect(wikiAdmitted).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+    } else {
+      await vi.advanceTimersByTimeAsync(0);
+    }
+    expect(wikiAdmitted).toBe(true);
     const wiki = await wikiPromise;
     wiki.release({ outcome: "completed" });
   });

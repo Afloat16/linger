@@ -734,6 +734,54 @@ func (e ExportDocumentResultMediaType) Valid() bool {
 	}
 }
 
+// Defines values for IMChannelPairingStatus.
+const (
+	IMChannelPairingStatusConfirmed         IMChannelPairingStatus = "confirmed"
+	IMChannelPairingStatusExpired           IMChannelPairingStatus = "expired"
+	IMChannelPairingStatusFailed            IMChannelPairingStatus = "failed"
+	IMChannelPairingStatusNeedVerifyCode    IMChannelPairingStatus = "need_verify_code"
+	IMChannelPairingStatusScanned           IMChannelPairingStatus = "scanned"
+	IMChannelPairingStatusVerifyCodeBlocked IMChannelPairingStatus = "verify_code_blocked"
+	IMChannelPairingStatusWaitingScan       IMChannelPairingStatus = "waiting_scan"
+)
+
+// Valid indicates whether the value is a known member of the IMChannelPairingStatus enum.
+func (e IMChannelPairingStatus) Valid() bool {
+	switch e {
+	case IMChannelPairingStatusConfirmed:
+		return true
+	case IMChannelPairingStatusExpired:
+		return true
+	case IMChannelPairingStatusFailed:
+		return true
+	case IMChannelPairingStatusNeedVerifyCode:
+		return true
+	case IMChannelPairingStatusScanned:
+		return true
+	case IMChannelPairingStatusVerifyCodeBlocked:
+		return true
+	case IMChannelPairingStatusWaitingScan:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for IMChannelProvider.
+const (
+	Wechat IMChannelProvider = "wechat"
+)
+
+// Valid indicates whether the value is a known member of the IMChannelProvider enum.
+func (e IMChannelProvider) Valid() bool {
+	switch e {
+	case Wechat:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ImportDocumentRequestSourceKind.
 const (
 	ImportDocumentRequestSourceKindBlank         ImportDocumentRequestSourceKind = "blank"
@@ -1660,28 +1708,28 @@ func (e MemoryEntryKind) Valid() bool {
 
 // Defines values for MemoryRebuildStatusPhase.
 const (
-	Completed    MemoryRebuildStatusPhase = "completed"
-	Failed       MemoryRebuildStatusPhase = "failed"
-	IndexFinal   MemoryRebuildStatusPhase = "index-final"
-	IndexInitial MemoryRebuildStatusPhase = "index-initial"
-	Init         MemoryRebuildStatusPhase = "init"
-	Sessions     MemoryRebuildStatusPhase = "sessions"
+	MemoryRebuildStatusPhaseCompleted    MemoryRebuildStatusPhase = "completed"
+	MemoryRebuildStatusPhaseFailed       MemoryRebuildStatusPhase = "failed"
+	MemoryRebuildStatusPhaseIndexFinal   MemoryRebuildStatusPhase = "index-final"
+	MemoryRebuildStatusPhaseIndexInitial MemoryRebuildStatusPhase = "index-initial"
+	MemoryRebuildStatusPhaseInit         MemoryRebuildStatusPhase = "init"
+	MemoryRebuildStatusPhaseSessions     MemoryRebuildStatusPhase = "sessions"
 )
 
 // Valid indicates whether the value is a known member of the MemoryRebuildStatusPhase enum.
 func (e MemoryRebuildStatusPhase) Valid() bool {
 	switch e {
-	case Completed:
+	case MemoryRebuildStatusPhaseCompleted:
 		return true
-	case Failed:
+	case MemoryRebuildStatusPhaseFailed:
 		return true
-	case IndexFinal:
+	case MemoryRebuildStatusPhaseIndexFinal:
 		return true
-	case IndexInitial:
+	case MemoryRebuildStatusPhaseIndexInitial:
 		return true
-	case Init:
+	case MemoryRebuildStatusPhaseInit:
 		return true
-	case Sessions:
+	case MemoryRebuildStatusPhaseSessions:
 		return true
 	default:
 		return false
@@ -1721,6 +1769,7 @@ const (
 	ModelCallKindMemory       ModelCallKind = "memory"
 	ModelCallKindProfile      ModelCallKind = "profile"
 	ModelCallKindVoiceAsk     ModelCallKind = "voice_ask"
+	ModelCallKindVoiceLive    ModelCallKind = "voice_live"
 	ModelCallKindWiki         ModelCallKind = "wiki"
 )
 
@@ -1740,6 +1789,8 @@ func (e ModelCallKind) Valid() bool {
 	case ModelCallKindProfile:
 		return true
 	case ModelCallKindVoiceAsk:
+		return true
+	case ModelCallKindVoiceLive:
 		return true
 	case ModelCallKindWiki:
 		return true
@@ -2599,6 +2650,17 @@ type ExportDocumentResult struct {
 // ExportDocumentResultMediaType defines model for ExportDocumentResult.MediaType.
 type ExportDocumentResultMediaType string
 
+// IMChannelPairingStatus Lifecycle state of an interactive IM channel pairing session.
+type IMChannelPairingStatus string
+
+// IMChannelPairingVerifyRequest defines model for IMChannelPairingVerifyRequest.
+type IMChannelPairingVerifyRequest struct {
+	VerifyCode string `json:"verify_code"`
+}
+
+// IMChannelProvider Network IM channel provider identifier.
+type IMChannelProvider string
+
 // Id Opaque, case-sensitive identifier. Clients must not infer type or time from it.
 type Id = string
 
@@ -2635,6 +2697,38 @@ type InsertDocumentBlocksSemanticOperationPosition string
 
 // InternalErrorCode defines model for InternalErrorCode.
 type InternalErrorCode string
+
+// InternalIMChannelPairingPollResult defines model for InternalIMChannelPairingPollResult.
+type InternalIMChannelPairingPollResult struct {
+	Config      *map[string]interface{} `json:"config,omitempty"`
+	Credentials *map[string]interface{} `json:"credentials,omitempty"`
+	ErrorCode   *string                 `json:"error_code,omitempty"`
+	PairingId   string                  `json:"pairing_id"`
+
+	// Provider Network IM channel provider identifier.
+	Provider  IMChannelProvider `json:"provider"`
+	QrCodeUrl *string           `json:"qr_code_url,omitempty"`
+
+	// Status Lifecycle state of an interactive IM channel pairing session.
+	Status IMChannelPairingStatus `json:"status"`
+}
+
+// InternalIMChannelPairingStartRequest defines model for InternalIMChannelPairingStartRequest.
+type InternalIMChannelPairingStartRequest struct {
+	// Provider Network IM channel provider identifier.
+	Provider IMChannelProvider `json:"provider"`
+}
+
+// InternalIMChannelReconcileResult defines model for InternalIMChannelReconcileResult.
+type InternalIMChannelReconcileResult struct {
+	ActiveBindings int `json:"active_bindings"`
+}
+
+// InternalIMChannelWakeRequest defines model for InternalIMChannelWakeRequest.
+type InternalIMChannelWakeRequest struct {
+	// RoomId Opaque, case-sensitive identifier. Clients must not infer type or time from it.
+	RoomId Id `json:"room_id"`
+}
 
 // LocalAsrTranscribeRequest defines model for LocalAsrTranscribeRequest.
 type LocalAsrTranscribeRequest struct {
@@ -3451,6 +3545,9 @@ type PersonalKnowledgeQueryRequest struct {
 	// EventTo Optional inclusive end of the asked event time; see event_from.
 	EventTo *openapi_types.Date `json:"event_to,omitempty"`
 
+	// OutputBudgetChars Optional cap on UTF-16 characters of JSON in the response, further bounded by the owner's model budget. Tight callers such as live voice use this so Memory lays out items, summaries and facts fairly within one budget instead of downstream truncation.
+	OutputBudgetChars *int `json:"output_budget_chars,omitempty"`
+
 	// Page Result page of the same search; a response with nextPage has more.
 	Page  *int   `json:"page,omitempty"`
 	Query string `json:"query"`
@@ -3730,6 +3827,34 @@ type UpdateDocumentBlockSemanticOperation struct {
 	StableBlockId DocumentInternalId `json:"stable_block_id"`
 }
 
+// VoiceLiveLlmStreamRequest defines model for VoiceLiveLlmStreamRequest.
+type VoiceLiveLlmStreamRequest struct {
+	AgentActorId *string `json:"agent_actor_id,omitempty"`
+
+	// ExpectedSessionInstanceId Optional resident session instance ID required to continue a previously seeded session without amnesia.
+	ExpectedSessionInstanceId *string `json:"expected_session_instance_id,omitempty"`
+	Input                     string  `json:"input"`
+	Instructions              string  `json:"instructions"`
+	OwnerActorId              *string `json:"owner_actor_id,omitempty"`
+
+	// SessionKey Optional stateful Runtime thread key reused across Live turns.
+	SessionKey *string                       `json:"session_key,omitempty"`
+	TenantId   string                        `json:"tenant_id"`
+	TimeoutMs  *int                          `json:"timeout_ms,omitempty"`
+	Tools      *[]VoiceLiveLlmToolDefinition `json:"tools,omitempty"`
+	TurnKey    string                        `json:"turn_key"`
+
+	// Warmup True when pre-warming a resident Live session without expecting user-facing speech or tool calls.
+	Warmup *bool `json:"warmup,omitempty"`
+}
+
+// VoiceLiveLlmToolDefinition defines model for VoiceLiveLlmToolDefinition.
+type VoiceLiveLlmToolDefinition struct {
+	Description string                 `json:"description"`
+	Name        string                 `json:"name"`
+	Parameters  map[string]interface{} `json:"parameters"`
+}
+
 // VoiceWorkersReconcileResult defines model for VoiceWorkersReconcileResult.
 type VoiceWorkersReconcileResult struct {
 	// Ready Every worker the effective keys require is ready to take a job.
@@ -3892,6 +4017,9 @@ type MemoryError = MemoryErrorResponse
 // NotFound defines model for NotFound.
 type NotFound = ErrorResponse
 
+// PayloadTooLarge defines model for PayloadTooLarge.
+type PayloadTooLarge = ErrorResponse
+
 // ServiceUnavailable defines model for ServiceUnavailable.
 type ServiceUnavailable = ErrorResponse
 
@@ -3990,6 +4118,9 @@ type QueryPersonalKnowledgeJSONRequestBody = PersonalKnowledgeQueryRequest
 // StartMemoryRebuildJSONRequestBody defines body for StartMemoryRebuild for application/json ContentType.
 type StartMemoryRebuildJSONRequestBody = MemoryRebuildRequest
 
+// StreamVoiceLiveLlmJSONRequestBody defines body for StreamVoiceLiveLlm for application/json ContentType.
+type StreamVoiceLiveLlmJSONRequestBody = VoiceLiveLlmStreamRequest
+
 // TranscribeLocalAsrJSONRequestBody defines body for TranscribeLocalAsr for application/json ContentType.
 type TranscribeLocalAsrJSONRequestBody = LocalAsrTranscribeRequest
 
@@ -4001,6 +4132,15 @@ type ReadAgentDebugContextHistoryJSONRequestBody = AgentDebugHistoryRequest
 
 // CancelAgentRunJSONRequestBody defines body for CancelAgentRun for application/json ContentType.
 type CancelAgentRunJSONRequestBody = CancelAgentRunRequest
+
+// StartNodeIMChannelPairingJSONRequestBody defines body for StartNodeIMChannelPairing for application/json ContentType.
+type StartNodeIMChannelPairingJSONRequestBody = InternalIMChannelPairingStartRequest
+
+// SubmitNodeIMChannelPairingVerifyCodeJSONRequestBody defines body for SubmitNodeIMChannelPairingVerifyCode for application/json ContentType.
+type SubmitNodeIMChannelPairingVerifyCodeJSONRequestBody = IMChannelPairingVerifyRequest
+
+// WakeIMChannelsJSONRequestBody defines body for WakeIMChannels for application/json ContentType.
+type WakeIMChannelsJSONRequestBody = InternalIMChannelWakeRequest
 
 // CallLocalComputerToolJSONRequestBody defines body for CallLocalComputerTool for application/json ContentType.
 type CallLocalComputerToolJSONRequestBody = LocalComputerToolCall
@@ -4999,6 +5139,11 @@ type ClientInterface interface {
 
 	StartMemoryRebuild(ctx context.Context, body StartMemoryRebuildJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// StreamVoiceLiveLlmWithBody request with any body
+	StreamVoiceLiveLlmWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	StreamVoiceLiveLlm(ctx context.Context, body StreamVoiceLiveLlmJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// TranscribeLocalAsrWithBody request with any body
 	TranscribeLocalAsrWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -5027,6 +5172,27 @@ type ClientInterface interface {
 
 	// NotifyAgentRegistrationChanged request
 	NotifyAgentRegistrationChanged(ctx context.Context, agentId ManagedAgentId, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// StartNodeIMChannelPairingWithBody request with any body
+	StartNodeIMChannelPairingWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	StartNodeIMChannelPairing(ctx context.Context, body StartNodeIMChannelPairingJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// PollNodeIMChannelPairing request
+	PollNodeIMChannelPairing(ctx context.Context, pairingId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// SubmitNodeIMChannelPairingVerifyCodeWithBody request with any body
+	SubmitNodeIMChannelPairingVerifyCodeWithBody(ctx context.Context, pairingId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	SubmitNodeIMChannelPairingVerifyCode(ctx context.Context, pairingId string, body SubmitNodeIMChannelPairingVerifyCodeJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ReconcileIMChannels request
+	ReconcileIMChannels(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// WakeIMChannelsWithBody request with any body
+	WakeIMChannelsWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	WakeIMChannels(ctx context.Context, body WakeIMChannelsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// CallLocalComputerToolWithBody request with any body
 	CallLocalComputerToolWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -5487,6 +5653,30 @@ func (c *Client) StartMemoryRebuild(ctx context.Context, body StartMemoryRebuild
 	return c.Client.Do(req)
 }
 
+func (c *Client) StreamVoiceLiveLlmWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewStreamVoiceLiveLlmRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) StreamVoiceLiveLlm(ctx context.Context, body StreamVoiceLiveLlmJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewStreamVoiceLiveLlmRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 func (c *Client) TranscribeLocalAsrWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewTranscribeLocalAsrRequestWithBody(c.Server, contentType, body)
 	if err != nil {
@@ -5609,6 +5799,102 @@ func (c *Client) CancelAgentRun(ctx context.Context, runId RunId, body CancelAge
 
 func (c *Client) NotifyAgentRegistrationChanged(ctx context.Context, agentId ManagedAgentId, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewNotifyAgentRegistrationChangedRequest(c.Server, agentId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) StartNodeIMChannelPairingWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewStartNodeIMChannelPairingRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) StartNodeIMChannelPairing(ctx context.Context, body StartNodeIMChannelPairingJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewStartNodeIMChannelPairingRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) PollNodeIMChannelPairing(ctx context.Context, pairingId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPollNodeIMChannelPairingRequest(c.Server, pairingId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) SubmitNodeIMChannelPairingVerifyCodeWithBody(ctx context.Context, pairingId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSubmitNodeIMChannelPairingVerifyCodeRequestWithBody(c.Server, pairingId, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) SubmitNodeIMChannelPairingVerifyCode(ctx context.Context, pairingId string, body SubmitNodeIMChannelPairingVerifyCodeJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSubmitNodeIMChannelPairingVerifyCodeRequest(c.Server, pairingId, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ReconcileIMChannels(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewReconcileIMChannelsRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) WakeIMChannelsWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewWakeIMChannelsRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) WakeIMChannels(ctx context.Context, body WakeIMChannelsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewWakeIMChannelsRequest(c.Server, body)
 	if err != nil {
 		return nil, err
 	}
@@ -6896,6 +7182,46 @@ func NewStartMemoryRebuildRequestWithBody(server string, contentType string, bod
 	return req, nil
 }
 
+// NewStreamVoiceLiveLlmRequest calls the generic StreamVoiceLiveLlm builder with application/json body
+func NewStreamVoiceLiveLlmRequest(server string, body StreamVoiceLiveLlmJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewStreamVoiceLiveLlmRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewStreamVoiceLiveLlmRequestWithBody generates requests for StreamVoiceLiveLlm with any type of body
+func NewStreamVoiceLiveLlmRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/internal/v1/voice/live-llm/stream")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewTranscribeLocalAsrRequest calls the generic TranscribeLocalAsr builder with application/json body
 func NewTranscribeLocalAsrRequest(server string, body TranscribeLocalAsrJSONRequestBody) (*http.Request, error) {
 	var bodyReader io.Reader
@@ -7189,6 +7515,194 @@ func NewNotifyAgentRegistrationChangedRequest(server string, agentId ManagedAgen
 	if err != nil {
 		return nil, err
 	}
+
+	return req, nil
+}
+
+// NewStartNodeIMChannelPairingRequest calls the generic StartNodeIMChannelPairing builder with application/json body
+func NewStartNodeIMChannelPairingRequest(server string, body StartNodeIMChannelPairingJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewStartNodeIMChannelPairingRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewStartNodeIMChannelPairingRequestWithBody generates requests for StartNodeIMChannelPairing with any type of body
+func NewStartNodeIMChannelPairingRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v1/channels/pairings")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewPollNodeIMChannelPairingRequest generates requests for PollNodeIMChannelPairing
+func NewPollNodeIMChannelPairingRequest(server string, pairingId string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "pairingId", pairingId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v1/channels/pairings/%s", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewSubmitNodeIMChannelPairingVerifyCodeRequest calls the generic SubmitNodeIMChannelPairingVerifyCode builder with application/json body
+func NewSubmitNodeIMChannelPairingVerifyCodeRequest(server string, pairingId string, body SubmitNodeIMChannelPairingVerifyCodeJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewSubmitNodeIMChannelPairingVerifyCodeRequestWithBody(server, pairingId, "application/json", bodyReader)
+}
+
+// NewSubmitNodeIMChannelPairingVerifyCodeRequestWithBody generates requests for SubmitNodeIMChannelPairingVerifyCode with any type of body
+func NewSubmitNodeIMChannelPairingVerifyCodeRequestWithBody(server string, pairingId string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "pairingId", pairingId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v1/channels/pairings/%s/verify-code", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewReconcileIMChannelsRequest generates requests for ReconcileIMChannels
+func NewReconcileIMChannelsRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v1/channels:reconcile")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewWakeIMChannelsRequest calls the generic WakeIMChannels builder with application/json body
+func NewWakeIMChannelsRequest(server string, body WakeIMChannelsJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewWakeIMChannelsRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewWakeIMChannelsRequestWithBody generates requests for WakeIMChannels with any type of body
+func NewWakeIMChannelsRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v1/channels:wake")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
 
 	return req, nil
 }
@@ -8683,6 +9197,11 @@ type ClientWithResponsesInterface interface {
 
 	StartMemoryRebuildWithResponse(ctx context.Context, body StartMemoryRebuildJSONRequestBody, reqEditors ...RequestEditorFn) (*StartMemoryRebuildResponse, error)
 
+	// StreamVoiceLiveLlmWithBodyWithResponse request with any body
+	StreamVoiceLiveLlmWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*StreamVoiceLiveLlmResponse, error)
+
+	StreamVoiceLiveLlmWithResponse(ctx context.Context, body StreamVoiceLiveLlmJSONRequestBody, reqEditors ...RequestEditorFn) (*StreamVoiceLiveLlmResponse, error)
+
 	// TranscribeLocalAsrWithBodyWithResponse request with any body
 	TranscribeLocalAsrWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*TranscribeLocalAsrResponse, error)
 
@@ -8711,6 +9230,27 @@ type ClientWithResponsesInterface interface {
 
 	// NotifyAgentRegistrationChangedWithResponse request
 	NotifyAgentRegistrationChangedWithResponse(ctx context.Context, agentId ManagedAgentId, reqEditors ...RequestEditorFn) (*NotifyAgentRegistrationChangedResponse, error)
+
+	// StartNodeIMChannelPairingWithBodyWithResponse request with any body
+	StartNodeIMChannelPairingWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*StartNodeIMChannelPairingResponse, error)
+
+	StartNodeIMChannelPairingWithResponse(ctx context.Context, body StartNodeIMChannelPairingJSONRequestBody, reqEditors ...RequestEditorFn) (*StartNodeIMChannelPairingResponse, error)
+
+	// PollNodeIMChannelPairingWithResponse request
+	PollNodeIMChannelPairingWithResponse(ctx context.Context, pairingId string, reqEditors ...RequestEditorFn) (*PollNodeIMChannelPairingResponse, error)
+
+	// SubmitNodeIMChannelPairingVerifyCodeWithBodyWithResponse request with any body
+	SubmitNodeIMChannelPairingVerifyCodeWithBodyWithResponse(ctx context.Context, pairingId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SubmitNodeIMChannelPairingVerifyCodeResponse, error)
+
+	SubmitNodeIMChannelPairingVerifyCodeWithResponse(ctx context.Context, pairingId string, body SubmitNodeIMChannelPairingVerifyCodeJSONRequestBody, reqEditors ...RequestEditorFn) (*SubmitNodeIMChannelPairingVerifyCodeResponse, error)
+
+	// ReconcileIMChannelsWithResponse request
+	ReconcileIMChannelsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ReconcileIMChannelsResponse, error)
+
+	// WakeIMChannelsWithBodyWithResponse request with any body
+	WakeIMChannelsWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*WakeIMChannelsResponse, error)
+
+	WakeIMChannelsWithResponse(ctx context.Context, body WakeIMChannelsJSONRequestBody, reqEditors ...RequestEditorFn) (*WakeIMChannelsResponse, error)
 
 	// CallLocalComputerToolWithBodyWithResponse request with any body
 	CallLocalComputerToolWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CallLocalComputerToolResponse, error)
@@ -9374,6 +9914,39 @@ func (r StartMemoryRebuildResponse) ContentType() string {
 	return ""
 }
 
+type StreamVoiceLiveLlmResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON400      *BadRequest
+	JSON401      *Unauthenticated
+	JSON405      *ErrorResponse
+	JSON503      *ServiceUnavailable
+}
+
+// Status returns HTTPResponse.Status
+func (r StreamVoiceLiveLlmResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r StreamVoiceLiveLlmResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r StreamVoiceLiveLlmResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type TranscribeLocalAsrResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -9611,6 +10184,169 @@ func (r NotifyAgentRegistrationChangedResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r NotifyAgentRegistrationChangedResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type StartNodeIMChannelPairingResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON201      *InternalIMChannelPairingPollResult
+	JSON400      *BadRequest
+	JSON401      *Unauthenticated
+	JSON413      *PayloadTooLarge
+	JSON503      *ServiceUnavailable
+}
+
+// Status returns HTTPResponse.Status
+func (r StartNodeIMChannelPairingResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r StartNodeIMChannelPairingResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r StartNodeIMChannelPairingResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type PollNodeIMChannelPairingResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *InternalIMChannelPairingPollResult
+	JSON401      *Unauthenticated
+	JSON404      *NotFound
+}
+
+// Status returns HTTPResponse.Status
+func (r PollNodeIMChannelPairingResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r PollNodeIMChannelPairingResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r PollNodeIMChannelPairingResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type SubmitNodeIMChannelPairingVerifyCodeResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *InternalIMChannelPairingPollResult
+	JSON400      *BadRequest
+	JSON401      *Unauthenticated
+	JSON404      *NotFound
+	JSON413      *PayloadTooLarge
+}
+
+// Status returns HTTPResponse.Status
+func (r SubmitNodeIMChannelPairingVerifyCodeResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r SubmitNodeIMChannelPairingVerifyCodeResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r SubmitNodeIMChannelPairingVerifyCodeResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ReconcileIMChannelsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *InternalIMChannelReconcileResult
+	JSON401      *Unauthenticated
+}
+
+// Status returns HTTPResponse.Status
+func (r ReconcileIMChannelsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ReconcileIMChannelsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ReconcileIMChannelsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type WakeIMChannelsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON400      *BadRequest
+	JSON401      *Unauthenticated
+	JSON413      *PayloadTooLarge
+}
+
+// Status returns HTTPResponse.Status
+func (r WakeIMChannelsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r WakeIMChannelsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r WakeIMChannelsResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -10781,6 +11517,23 @@ func (c *ClientWithResponses) StartMemoryRebuildWithResponse(ctx context.Context
 	return ParseStartMemoryRebuildResponse(rsp)
 }
 
+// StreamVoiceLiveLlmWithBodyWithResponse request with arbitrary body returning *StreamVoiceLiveLlmResponse
+func (c *ClientWithResponses) StreamVoiceLiveLlmWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*StreamVoiceLiveLlmResponse, error) {
+	rsp, err := c.StreamVoiceLiveLlmWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseStreamVoiceLiveLlmResponse(rsp)
+}
+
+func (c *ClientWithResponses) StreamVoiceLiveLlmWithResponse(ctx context.Context, body StreamVoiceLiveLlmJSONRequestBody, reqEditors ...RequestEditorFn) (*StreamVoiceLiveLlmResponse, error) {
+	rsp, err := c.StreamVoiceLiveLlm(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseStreamVoiceLiveLlmResponse(rsp)
+}
+
 // TranscribeLocalAsrWithBodyWithResponse request with arbitrary body returning *TranscribeLocalAsrResponse
 func (c *ClientWithResponses) TranscribeLocalAsrWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*TranscribeLocalAsrResponse, error) {
 	rsp, err := c.TranscribeLocalAsrWithBody(ctx, contentType, body, reqEditors...)
@@ -10874,6 +11627,75 @@ func (c *ClientWithResponses) NotifyAgentRegistrationChangedWithResponse(ctx con
 		return nil, err
 	}
 	return ParseNotifyAgentRegistrationChangedResponse(rsp)
+}
+
+// StartNodeIMChannelPairingWithBodyWithResponse request with arbitrary body returning *StartNodeIMChannelPairingResponse
+func (c *ClientWithResponses) StartNodeIMChannelPairingWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*StartNodeIMChannelPairingResponse, error) {
+	rsp, err := c.StartNodeIMChannelPairingWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseStartNodeIMChannelPairingResponse(rsp)
+}
+
+func (c *ClientWithResponses) StartNodeIMChannelPairingWithResponse(ctx context.Context, body StartNodeIMChannelPairingJSONRequestBody, reqEditors ...RequestEditorFn) (*StartNodeIMChannelPairingResponse, error) {
+	rsp, err := c.StartNodeIMChannelPairing(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseStartNodeIMChannelPairingResponse(rsp)
+}
+
+// PollNodeIMChannelPairingWithResponse request returning *PollNodeIMChannelPairingResponse
+func (c *ClientWithResponses) PollNodeIMChannelPairingWithResponse(ctx context.Context, pairingId string, reqEditors ...RequestEditorFn) (*PollNodeIMChannelPairingResponse, error) {
+	rsp, err := c.PollNodeIMChannelPairing(ctx, pairingId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePollNodeIMChannelPairingResponse(rsp)
+}
+
+// SubmitNodeIMChannelPairingVerifyCodeWithBodyWithResponse request with arbitrary body returning *SubmitNodeIMChannelPairingVerifyCodeResponse
+func (c *ClientWithResponses) SubmitNodeIMChannelPairingVerifyCodeWithBodyWithResponse(ctx context.Context, pairingId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SubmitNodeIMChannelPairingVerifyCodeResponse, error) {
+	rsp, err := c.SubmitNodeIMChannelPairingVerifyCodeWithBody(ctx, pairingId, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSubmitNodeIMChannelPairingVerifyCodeResponse(rsp)
+}
+
+func (c *ClientWithResponses) SubmitNodeIMChannelPairingVerifyCodeWithResponse(ctx context.Context, pairingId string, body SubmitNodeIMChannelPairingVerifyCodeJSONRequestBody, reqEditors ...RequestEditorFn) (*SubmitNodeIMChannelPairingVerifyCodeResponse, error) {
+	rsp, err := c.SubmitNodeIMChannelPairingVerifyCode(ctx, pairingId, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSubmitNodeIMChannelPairingVerifyCodeResponse(rsp)
+}
+
+// ReconcileIMChannelsWithResponse request returning *ReconcileIMChannelsResponse
+func (c *ClientWithResponses) ReconcileIMChannelsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ReconcileIMChannelsResponse, error) {
+	rsp, err := c.ReconcileIMChannels(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseReconcileIMChannelsResponse(rsp)
+}
+
+// WakeIMChannelsWithBodyWithResponse request with arbitrary body returning *WakeIMChannelsResponse
+func (c *ClientWithResponses) WakeIMChannelsWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*WakeIMChannelsResponse, error) {
+	rsp, err := c.WakeIMChannelsWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseWakeIMChannelsResponse(rsp)
+}
+
+func (c *ClientWithResponses) WakeIMChannelsWithResponse(ctx context.Context, body WakeIMChannelsJSONRequestBody, reqEditors ...RequestEditorFn) (*WakeIMChannelsResponse, error) {
+	rsp, err := c.WakeIMChannels(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseWakeIMChannelsResponse(rsp)
 }
 
 // CallLocalComputerToolWithBodyWithResponse request with arbitrary body returning *CallLocalComputerToolResponse
@@ -11955,6 +12777,53 @@ func ParseStartMemoryRebuildResponse(rsp *http.Response) (*StartMemoryRebuildRes
 	return response, nil
 }
 
+// ParseStreamVoiceLiveLlmResponse parses an HTTP response from a StreamVoiceLiveLlmWithResponse call
+func ParseStreamVoiceLiveLlmResponse(rsp *http.Response) (*StreamVoiceLiveLlmResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &StreamVoiceLiveLlmResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthenticated
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 405:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON405 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ServiceUnavailable
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseTranscribeLocalAsrResponse parses an HTTP response from a TranscribeLocalAsrWithResponse call
 func ParseTranscribeLocalAsrResponse(rsp *http.Response) (*TranscribeLocalAsrResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -12335,6 +13204,227 @@ func ParseNotifyAgentRegistrationChangedResponse(rsp *http.Response) (*NotifyAge
 			return nil, err
 		}
 		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseStartNodeIMChannelPairingResponse parses an HTTP response from a StartNodeIMChannelPairingWithResponse call
+func ParseStartNodeIMChannelPairingResponse(rsp *http.Response) (*StartNodeIMChannelPairingResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &StartNodeIMChannelPairingResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest InternalIMChannelPairingPollResult
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthenticated
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest PayloadTooLarge
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ServiceUnavailable
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParsePollNodeIMChannelPairingResponse parses an HTTP response from a PollNodeIMChannelPairingWithResponse call
+func ParsePollNodeIMChannelPairingResponse(rsp *http.Response) (*PollNodeIMChannelPairingResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &PollNodeIMChannelPairingResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest InternalIMChannelPairingPollResult
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthenticated
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseSubmitNodeIMChannelPairingVerifyCodeResponse parses an HTTP response from a SubmitNodeIMChannelPairingVerifyCodeWithResponse call
+func ParseSubmitNodeIMChannelPairingVerifyCodeResponse(rsp *http.Response) (*SubmitNodeIMChannelPairingVerifyCodeResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &SubmitNodeIMChannelPairingVerifyCodeResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest InternalIMChannelPairingPollResult
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthenticated
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest PayloadTooLarge
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON413 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseReconcileIMChannelsResponse parses an HTTP response from a ReconcileIMChannelsWithResponse call
+func ParseReconcileIMChannelsResponse(rsp *http.Response) (*ReconcileIMChannelsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ReconcileIMChannelsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest InternalIMChannelReconcileResult
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthenticated
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseWakeIMChannelsResponse parses an HTTP response from a WakeIMChannelsWithResponse call
+func ParseWakeIMChannelsResponse(rsp *http.Response) (*WakeIMChannelsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &WakeIMChannelsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthenticated
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest PayloadTooLarge
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON413 = &dest
 
 	}
 
