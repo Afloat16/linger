@@ -1,4 +1,13 @@
-import { chmod, mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -318,13 +327,15 @@ describe("v2-db-backup helpers", () => {
     );
     expect(calls).toHaveLength(1);
     expect(calls[0]?.file).toBe(path.join(pgRoot, "bin", "pg_dump"));
+    const temporary = calls[0]!.args[2]!;
+    expect(path.dirname(temporary)).toBe(
+      path.join(customHome, "instances/desktop/backups"),
+    );
+    expect(temporary).not.toBe(path.join(customHome, relBackup!));
     expect(calls[0]?.args).toEqual([
       "--format=custom",
       "--file",
-      path.join(
-        customHome,
-        "instances/desktop/backups/pre-0.1.11-v2test.3.dump",
-      ),
+      temporary,
       "--host",
       "127.0.0.1",
       "--port",
@@ -401,6 +412,74 @@ describe("v2-db-backup helpers", () => {
       entries.some((e) => e.event === "release_orchestrator.db_restored"),
     ).toBe(true);
   });
+
+  it
+    .skipIf(process.platform === "win32")
+    .each(["succeed", "fail", "cancel"] as const)(
+    "keeps the published backup until a replacement dump succeeds (%s)",
+    async (outcome) => {
+      const home = await makeTempDir("linger-db-publish-");
+      await seedLocalInstance(home);
+      const relative = "instances/desktop/backups/pre-0.2.99.dump";
+      const destination = path.join(home, relative);
+      const ready = path.join(home, "dump-ready");
+      const finish = path.join(home, "dump-finish");
+      const command = path.join(home, "pg-dump-fixture.cjs");
+      await mkdir(path.dirname(destination), { recursive: true });
+      await writeFile(destination, "PREVIOUS_COMPLETE_DUMP", { mode: 0o600 });
+      await writeFile(
+        command,
+        `#!${process.execPath}
+const fs = require("node:fs");
+const destination = process.argv[process.argv.indexOf("--file") + 1];
+fs.writeFileSync(destination, "REPLACEMENT_DUMP");
+fs.writeFileSync(${JSON.stringify(ready)}, "ready");
+const timer = setInterval(() => {
+  if (!fs.existsSync(${JSON.stringify(finish)})) return;
+  clearInterval(timer);
+  if (${JSON.stringify(outcome)} === "fail") {
+    process.stderr.write("dump failed after partial output\\n");
+    process.exitCode = 1;
+  }
+}, 10);
+`,
+        { mode: 0o700 },
+      );
+      const { logger } = makeTestLog();
+      const hooks = createV2DatabaseBackupHooks({
+        getHome: () => home,
+        log: logger,
+        env: { LINGER_PG_DUMP_BIN: command },
+      });
+      const controller = new AbortController();
+      const backup = hooks.backupDatabase("0.2.99", controller.signal);
+      void backup.catch(() => undefined);
+      try {
+        await expect
+          .poll(() => readFile(ready, "utf8").catch(() => ""))
+          .toBe("ready");
+        expect(await readFile(destination, "utf8")).toBe(
+          "PREVIOUS_COMPLETE_DUMP",
+        );
+        if (outcome === "cancel") controller.abort();
+        else await writeFile(finish, "finish");
+        if (outcome === "succeed") await expect(backup).resolves.toBe(relative);
+        else
+          await expect(backup).rejects.toThrow(
+            "Database backup (pg_dump) failed",
+          );
+        expect(await readFile(destination, "utf8")).toBe(
+          outcome === "succeed" ? "REPLACEMENT_DUMP" : "PREVIOUS_COMPLETE_DUMP",
+        );
+        expect(await readdir(path.dirname(destination))).toEqual([
+          path.basename(destination),
+        ]);
+      } finally {
+        controller.abort();
+        await backup.catch(() => undefined);
+      }
+    },
+  );
 
   it("skips backup and restore cleanly in Thin Client mode (no local instance)", async () => {
     const emptyHome = await makeTempDir("linger-db-thin-");

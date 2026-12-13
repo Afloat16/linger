@@ -3,12 +3,14 @@ import {
   spawn,
   type ChildProcess,
 } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { chmod, mkdir, open, readFile, rm } from "node:fs/promises";
 import path from "node:path";
 import { parseEnv, promisify } from "node:util";
 
 import { resolveSafeHomePath } from "@linger/local-installation/release-descriptor";
+import { renameRetrying } from "@linger/local-installation/fs-retry";
 
 import type { Logger } from "./log.js";
 
@@ -814,16 +816,17 @@ export function createV2DatabaseBackupHooks(
       await mkdir(backupsDir, { recursive: true, mode: 0o700 });
       if (platform !== "win32") {
         await chmod(backupsDir, 0o700);
-        // Pre-create with 0o600 so dump contents are never world-readable while written.
-        const handle = await open(absFile, "w", 0o600);
-        await handle.close();
       }
 
+      // A failed or cancelled retry must leave the last complete dump intact.
+      const temporary = `${absFile}.${randomUUID()}.tmp`;
+      const handle = await open(temporary, "wx", 0o600);
       let backupErrorSummary: string | undefined;
       try {
+        await handle.close();
         await exec(
           tool.executable,
-          ["--format=custom", "--file", absFile, ...conn.args],
+          ["--format=custom", "--file", temporary, ...conn.args],
           {
             env: buildSpawnEnv(tool.env, conn),
             timeout: PG_TOOL_TIMEOUT_MS,
@@ -832,9 +835,12 @@ export function createV2DatabaseBackupHooks(
             ...(signal ? { signal } : {}),
           },
         );
+        if (platform !== "win32") await chmod(temporary, 0o600);
+        await renameRetrying(temporary, absFile, { platform, signal });
       } catch (error) {
-        await rm(absFile, { force: true }).catch(() => undefined);
         backupErrorSummary = extractErrorDetails(error, conn.password).summary;
+      } finally {
+        await rm(temporary, { force: true }).catch(() => undefined);
       }
       if (backupErrorSummary !== undefined) {
         throw new Error(
@@ -842,9 +848,6 @@ export function createV2DatabaseBackupHooks(
         );
       }
 
-      if (platform !== "win32") {
-        await chmod(absFile, 0o600);
-      }
       options.log.info("release_orchestrator.db_backed_up", {
         appVersion,
         file: relFile,

@@ -1560,7 +1560,10 @@ building a package.
   completion of any in-flight `#activeResume`/`#activeReconcile` child before
   yielding), guards `rollbackSafe: false` backend upgrades with
   `stopServices` -> `pg_dump` (`v2-db-backup.ts`) -> `upgrade-write-fence`,
-  switches services via `LocalServer.switchRelease(release.appVersion)` so
+  with dumps staged in an exclusive private file beside the published backup
+  and renamed into place only after `pg_dump` succeeds. Failed or cancelled
+  retries remove only their temporary file, preserving the last complete dump.
+  It switches services via `LocalServer.switchRelease(release.appVersion)` so
   process leases carry `release.appVersion`, and verifies probes
   (`buildV2HealthProbes`, including `verifyServiceProcess` and
   `LocalServer.verifyLocalIdentity()` HMAC proof). During explicit Quit,
