@@ -23,6 +23,9 @@ const LINK = new RegExp(
   String.raw`!?${MARKDOWN_LINK_LABEL}\(\s*(${MARKDOWN_LINK_URL})(?:\s+"[^"]*")?\s*\)`,
   "g",
 );
+const BARE_URL = /\bhttps?:\/\/[^\s<>]+/gi;
+const TRAILING_URL_PUNCTUATION =
+  /[.,!?;:)\]}'"\u2019\u201d\u3002\uff01\uff1f]/u;
 const KEY_UNSAFE = /[^A-Za-z0-9._:-]+/g;
 const KEY_SAFE_EXACT = /^[A-Za-z0-9._:-]+$/;
 
@@ -97,12 +100,31 @@ function formatInline(line: string, includeLinkUrls: boolean): string {
     .map((part, index) => {
       if (index % 3 === 1) return "";
       if (index % 3 === 2) return part;
-      return stripEmphasis(
-        part.replace(LINK, (_match, label: string, rawUrl: string) => {
+      const urls: string[] = [];
+      const protectUrl = (url: string): string => {
+        urls.push(url);
+        // channelPlainText normalizes CR before splitting lines, so these
+        // tokens cannot collide with input. Letters keep outer emphasis valid.
+        return `U\r${String(urls.length - 1)}\rU`;
+      };
+      const protectedText = part
+        .replace(LINK, (_match, label: string, rawUrl: string) => {
           const url = unwrapMarkdownLinkUrl(rawUrl);
-          if (!label || label === url) return url;
-          return includeLinkUrls ? `${label} (${url})` : label;
-        }),
+          if (!label || label === url) return protectUrl(url);
+          return includeLinkUrls ? `${label} (${protectUrl(url)})` : label;
+        })
+        .replace(BARE_URL, (url) => {
+          // Closing emphasis and sentence punctuation belong to the prose,
+          // including URLs used as link labels.
+          let end = url.length;
+          while (end > 0 && TRAILING_URL_PUNCTUATION.test(url[end - 1]!))
+            end -= 1;
+          while (end > 0 && "*_~".includes(url[end - 1]!)) end -= 1;
+          return protectUrl(url.slice(0, end)) + url.slice(end);
+        });
+      return stripEmphasis(protectedText).replace(
+        /U\r(\d+)\rU/gu,
+        (_match, slot: string) => urls[Number(slot)]!,
       );
     })
     .join("");

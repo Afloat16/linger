@@ -61,6 +61,43 @@ describe("channelPlainText", () => {
     expect(out.length).toBeGreaterThan(40_000);
     expect(performance.now() - started).toBeLessThan(200);
   });
+
+  it.each([
+    [
+      "Read [**module**](https://github.com/example/project/blob/main/__init__.py) and _continue_.",
+      "Read module (https://github.com/example/project/blob/main/__init__.py) and continue.",
+    ],
+    [
+      "See https://example.com/__init__.py?value=100%25#caf\u00e9, then **continue**.",
+      "See https://example.com/__init__.py?value=100%25#caf\u00e9, then continue.",
+    ],
+    [
+      "**https://example.com/_draft_/guide** and ~~old~~.",
+      "https://example.com/_draft_/guide and old.",
+    ],
+    [
+      "Read **https://example.com/__init__.py**.",
+      "Read https://example.com/__init__.py.",
+    ],
+    [
+      "[https://example.com/__init__.py](https://example.com/target)",
+      "https://example.com/__init__.py (https://example.com/target)",
+    ],
+  ])("keeps URL characters literal in %j", (markdown, expected) => {
+    expect(channelPlainText(markdown)).toBe(expected);
+  });
+
+  it("keeps URL labels literal when link destinations are omitted", () => {
+    const url = "https://example.com/__init__.py";
+    expect(
+      channelPlainText(
+        `[${url}](https://example.com/target) and [**module**](${url})`,
+        {
+          includeLinkUrls: false,
+        },
+      ),
+    ).toBe(`${url} and module`);
+  });
 });
 
 // A quadratic regex needs seconds on a 200 KB line; linear matching needs

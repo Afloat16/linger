@@ -28,7 +28,9 @@ installation core.
   `isCardPlaceholderMessage`, `isReachableExternalUrl`,
   `formatChannelPairedGreeting`, `channelIdempotencyKey`, `readBoundedBytes`),
   exported as `@linger/service-kit/channel-bridge` for Desktop and Node
-  Services.
+  Services. Plain-text formatting preserves Markdown link destinations and
+  bare HTTP(S) URLs literally while removing emphasis from surrounding text
+  and link labels; URL path and query characters are not Markdown markers.
 - `src/featured-models.ts`: isomorphic featured partner model constants and
   structured model-ID matching (`INKLING_2_MINI_ANNOUNCEMENT_URL`,
   `INKLING_2_MINI_HF_URL`, `isInkling2MiniModelId`), exported as
