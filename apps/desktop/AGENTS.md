@@ -1405,6 +1405,9 @@ Gateway and runs Agents. The daemon exits with the app.
   (or Linux `xdg-open`) enforce the canonical `@linger/service-kit/executable-artifact`
   blocklist against request metadata, server `Content-Type` /
   `Content-Disposition` headers, and final on-disk filenames.
+  Shared artifact filename sanitization uses a 160-byte UTF-8 budget, truncates
+  only between Unicode code points, and preserves short extensions. This leaves
+  room for numbered copies without exceeding filesystem component limits.
 - Keep Electron imports out of files with unit tests; inject Electron APIs.
 
 ## Local Full Stack

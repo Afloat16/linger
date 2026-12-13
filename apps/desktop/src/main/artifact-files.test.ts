@@ -340,6 +340,54 @@ describe("ArtifactFiles", () => {
     expect(res.path).toContain("custom.xyz");
   });
 
+  it.each([
+    // Each name fits TeamHub's 255-byte contract; adding " (1)" does not.
+    ["multibyte", `${"\u6570".repeat(83)}.txt`],
+    ["astral", `${"\u{1f4ca}".repeat(62)}.xlsx`],
+  ])(
+    "saves copies of long %s names with intact contents and extensions",
+    async (_kind, filename) => {
+      const root = await makeTempDir("linger-artifact-files-unicode-");
+      const host = new ArtifactFiles({
+        cacheRoot: path.join(root, "cache"),
+        downloadsDir: path.join(root, "downloads"),
+        resolveServerUrl: () => "http://127.0.0.1:3000",
+        fetchFile: async () => new Response("report contents\n"),
+        openPath: async () => "",
+        showItemInFolder: () => {},
+      });
+      const request = {
+        documentId: "doc_unicode",
+        versionId: "ver_unicode",
+        filename,
+      };
+      try {
+        const first = await host.downloadFile(request);
+        expect(first.ok).toBe(true);
+        if (!first.ok) throw new Error("expected first download to succeed");
+        const copy = await host.downloadFile({ ...request, saveCopy: true });
+        expect(copy.ok).toBe(true);
+        if (!copy.ok) throw new Error("expected copy download to succeed");
+        for (const result of [first, copy]) {
+          expect(await fs.readFile(result.path, "utf8")).toBe(
+            "report contents\n",
+          );
+          expect(path.extname(result.path)).toBe(path.extname(filename));
+          expect(path.basename(result.path)).not.toContain("\ufffd");
+          expect(
+            Buffer.byteLength(path.basename(result.path)),
+          ).toBeLessThanOrEqual(255);
+        }
+        const ext = path.extname(first.path);
+        expect(path.basename(copy.path)).toBe(
+          `${path.basename(first.path, ext)} (1)${ext}`,
+        );
+      } finally {
+        host.dispose();
+      }
+    },
+  );
+
   it("rejects traversal IDs cleanly", async () => {
     const root = await makeTempDir("linger-artifact-files-bad-");
     const host = new ArtifactFiles({

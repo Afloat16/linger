@@ -4,7 +4,8 @@ import path from "node:path";
 
 import { isPathWithinRoot } from "./local-models-storage.js";
 
-const MAX_SEGMENT_LENGTH = 160;
+// A byte budget also fits POSIX names and leaves room for copy suffixes.
+const MAX_SEGMENT_BYTES = 160;
 const MAX_PRESERVED_EXT_LENGTH = 24;
 
 const WINDOWS_RESERVED_NAMES = new Set([
@@ -47,6 +48,18 @@ export function splitFilenameStemAndExt(safeFilename: string): {
   };
 }
 
+function truncateUtf8(value: string, maxBytes: number): string {
+  let bytes = 0;
+  let end = 0;
+  for (const character of value) {
+    const size = Buffer.byteLength(character);
+    if (bytes + size > maxBytes) break;
+    bytes += size;
+    end += character.length;
+  }
+  return value.slice(0, end);
+}
+
 /** Sanitizes a single folder or file name segment for cross-platform safety. */
 export function sanitizeFolderSegment(raw: string): string {
   const cleaned = [...raw]
@@ -62,20 +75,20 @@ export function sanitizeFolderSegment(raw: string): string {
   }
   const stem = cleaned.split(".")[0]?.toUpperCase() ?? "";
   const guarded = WINDOWS_RESERVED_NAMES.has(stem) ? `_${cleaned}` : cleaned;
-  if (guarded.length <= MAX_SEGMENT_LENGTH) {
+  if (Buffer.byteLength(guarded) <= MAX_SEGMENT_BYTES) {
     return guarded;
   }
   // Preserve the trailing extension when truncating so long filenames never
   // chop off `.xlsx` or turn `...a.exe.txt` into `...a.exe`.
   const { ext, stem: fileStem } = splitFilenameStemAndExt(guarded);
   if (ext && ext.length <= MAX_PRESERVED_EXT_LENGTH && fileStem) {
-    const maxStem = Math.max(1, MAX_SEGMENT_LENGTH - ext.length);
-    const truncatedStem = fileStem.slice(0, maxStem).replace(/[ .]+$/, "");
+    const maxStem = Math.max(1, MAX_SEGMENT_BYTES - Buffer.byteLength(ext));
+    const truncatedStem = truncateUtf8(fileStem, maxStem).replace(/[ .]+$/, "");
     if (truncatedStem) {
       return `${truncatedStem}${ext}`;
     }
   }
-  return guarded.slice(0, MAX_SEGMENT_LENGTH).replace(/[ .]+$/, "");
+  return truncateUtf8(guarded, MAX_SEGMENT_BYTES).replace(/[ .]+$/, "");
 }
 
 /**
