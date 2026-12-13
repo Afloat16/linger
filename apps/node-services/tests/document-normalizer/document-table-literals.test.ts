@@ -33,12 +33,81 @@ function source(format: string, value: string): Uint8Array {
 }
 
 describe("literal table data", () => {
+  it.each([
+    ["one unquoted record", [["board", '3" wide']], false],
+    [
+      "multiple unquoted records",
+      [
+        ["board", '3" wide'],
+        ["pipe", '4" long'],
+      ],
+      false,
+    ],
+    [
+      "empty unquoted fields",
+      [
+        ["", '3" wide'],
+        ["pipe", ""],
+        ["board", '4" long'],
+      ],
+      false,
+    ],
+    [
+      "quoted empty fields",
+      [
+        ["", '3" wide'],
+        ["pipe", ""],
+      ],
+      true,
+    ],
+  ] as const)(
+    "preserves TSV cell content with %s",
+    async (_name, rows, quoted) => {
+      const expected = [["Item", "Size"], ...rows];
+      const markdown = await normalizeDocumentContent({
+        filename: "measurements.tsv",
+        mediaType: "text/tab-separated-values",
+        source: new TextEncoder().encode(
+          expected
+            .map((row) =>
+              row
+                .map((cell) =>
+                  quoted ? `"${cell.replaceAll('"', '""')}"` : cell,
+                )
+                .join("\t"),
+            )
+            .join("\n"),
+        ),
+      });
+      const state = await materializeRoomDocument({
+        materializationId: "2c9d5395-dd6a-4e02-bec3-a26ad4039d09",
+        schemaVersion: 1,
+        sourceKind: "markdown",
+        sourceBytes: markdown,
+      });
+      const table = readRoomDocumentBlocks(state.stateBytes).find(
+        (block) => block.type === "table",
+      );
+      if (!table || table.type !== "table")
+        throw new Error("Missing imported table");
+      expect(
+        table.content.rows.map((row) =>
+          row.cells.map((cell) => (Array.isArray(cell) ? cell : cell.content)),
+        ),
+      ).toEqual(
+        expected.map((row) =>
+          row.map((text) => (text ? [{ type: "text", text, styles: {} }] : [])),
+        ),
+      );
+    },
+  );
+
   for (const format of ["csv", "tsv", "xlsx"]) {
     it.each([
       [
         "Markdown punctuation",
-        "C:\\temp\\| **bold** `code` _under_ ~~strike~~ [label](target)",
-        "C:\\temp\\| **bold** `code` _under_ ~~strike~~ [label](target)",
+        'C:\\temp\\| **bold** `code` _under_ ~~strike~~ [label](target) "quoted"',
+        'C:\\temp\\| **bold** `code` _under_ ~~strike~~ [label](target) "quoted"',
       ],
       [
         "carriage returns",

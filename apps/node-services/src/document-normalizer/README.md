@@ -12,6 +12,10 @@ charset must be `utf-8` or `utf8`, case-insensitively; other declared encodings
 are unsupported. Regardless of metadata, text bytes must pass strict UTF-8
 decoding before format-specific conversion.
 
+TSV imports preserve double quotes inside unquoted fields, including measurement
+text such as `3" wide`. A quote at the start of a TSV field still opens the
+supported CSV-style quoted field, including doubled quotes and embedded newlines.
+
 HTML uses the existing Office converter to preserve inline text, links, lists,
 tables and code blocks as Markdown. HTML runs in the shared bounded normalization
 worker, with remote assets, image extraction and OCR disabled. Plain text and

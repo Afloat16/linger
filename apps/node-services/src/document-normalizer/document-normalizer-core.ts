@@ -240,7 +240,7 @@ function parseDelimitedRows(text: string, delimiter: string): string[][] {
       }
       continue;
     }
-    if (character === '"') {
+    if (character === '"' && (delimiter !== "\t" || field.length === 0)) {
       inQuotes = true;
       continue;
     }
