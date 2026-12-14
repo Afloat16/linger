@@ -396,6 +396,17 @@ func notionPropertyPlain(raw json.RawMessage) string {
 		Select *struct {
 			Name string `json:"name"`
 		} `json:"select"`
+		Status *struct {
+			Name string `json:"name"`
+		} `json:"status"`
+		MultiSelect []struct {
+			Name string `json:"name"`
+		} `json:"multi_select"`
+		Date *struct {
+			Start    string `json:"start"`
+			End      string `json:"end"`
+			TimeZone string `json:"time_zone"`
+		} `json:"date"`
 		URL      string       `json:"url"`
 		Email    string       `json:"email"`
 		Checkbox bool         `json:"checkbox"`
@@ -412,6 +423,29 @@ func notionPropertyPlain(raw json.RawMessage) string {
 	case "select":
 		if property.Select != nil {
 			return strings.TrimSpace(property.Select.Name)
+		}
+	case "status":
+		if property.Status != nil {
+			return strings.TrimSpace(property.Status.Name)
+		}
+	case "multi_select":
+		names := make([]string, 0, len(property.MultiSelect))
+		for _, option := range property.MultiSelect {
+			if name := strings.TrimSpace(option.Name); name != "" {
+				names = append(names, name)
+			}
+		}
+		return strings.Join(names, ", ")
+	case "date":
+		if property.Date != nil && property.Date.Start != "" {
+			value := property.Date.Start
+			if property.Date.End != "" {
+				value += " to " + property.Date.End
+			}
+			if property.Date.TimeZone != "" {
+				value += " [" + property.Date.TimeZone + "]"
+			}
+			return value
 		}
 	case "url":
 		return strings.TrimSpace(property.URL)
