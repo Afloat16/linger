@@ -199,27 +199,146 @@ describe("Room Document Assets", () => {
       .spyOn(URL, "revokeObjectURL")
       .mockImplementation(() => undefined);
     revokeObjectURL.mockClear();
-    const { client } = assetServer((server) =>
+    const metadata = deferredResponse();
+    const { client, server } = assetServer((server) =>
       availableAssetRoutes(
         server,
         () => new Blob(["asset bytes"], { type: "image/png" }),
+      ).on(
+        "GET",
+        "/v0/document-assets/{documentAssetId}",
+        () => metadata.promise,
       ),
     );
     const resolver = createRoomDocumentAssetUrlResolver(client);
     const releaseInitialMount = resolver.retain();
+    const resolution = resolver.resolve("document-asset:asset_1");
+    await vi.waitFor(() => expect(server.requests).toHaveLength(1));
 
     releaseInitialMount();
     const releaseRemount = resolver.retain();
     await Promise.resolve();
+    expect(server.requests[0]!.signal.aborted).toBe(false);
+    metadata.resolve(Response.json(asset("available")));
 
-    await expect(resolver.resolve("document-asset:asset_1")).resolves.toBe(
-      "blob:asset_1",
-    );
+    await expect(resolution).resolves.toBe("blob:asset_1");
     expect(revokeObjectURL).not.toHaveBeenCalled();
 
     releaseRemount();
     await Promise.resolve();
     expect(revokeObjectURL).toHaveBeenCalledWith("blob:asset_1");
+  });
+
+  it("cancels pending Asset metadata when the editor releases its resolver", async () => {
+    const metadata = deferredResponse();
+    const { client, server } = assetServer((server) =>
+      availableAssetRoutes(server, () => new Blob(["asset bytes"])).on(
+        "GET",
+        "/v0/document-assets/{documentAssetId}",
+        ({ request }) => {
+          request.signal.addEventListener(
+            "abort",
+            () => metadata.reject(request.signal.reason),
+            { once: true },
+          );
+          return metadata.promise;
+        },
+      ),
+    );
+    const resolver = createRoomDocumentAssetUrlResolver(client);
+    const release = resolver.retain();
+    const resolution = resolver.resolve("document-asset:asset_1");
+    const settled = Promise.allSettled([resolution]);
+    try {
+      await vi.waitFor(() => expect(server.requests).toHaveLength(1));
+      release();
+      await Promise.resolve();
+
+      expect(server.requests[0]!.signal.aborted).toBe(true);
+      expect((await settled)[0]).toMatchObject({
+        status: "rejected",
+        reason: { name: "AbortError" },
+      });
+      expect(
+        server.requestsTo(
+          "GET",
+          "/v0/document-assets/{documentAssetId}/content",
+        ),
+      ).toHaveLength(0);
+      await expect(resolver.resolve("document-asset:asset_2")).rejects.toThrow(
+        "disposed",
+      );
+      expect(server.requests).toHaveLength(1);
+    } finally {
+      release();
+      metadata.resolve(Response.json(asset("available")));
+      await settled;
+    }
+  });
+
+  it("cancels active downloads and skips queued downloads after the editor closes", async () => {
+    const completions = Array.from({ length: 3 }, deferredResponse);
+    const download = vi.fn(({ request }: TestRouteRequest) => {
+      const completion = completions[download.mock.calls.length - 1]!;
+      request.signal.addEventListener(
+        "abort",
+        () => completion.reject(request.signal.reason),
+        { once: true },
+      );
+      return completion.promise;
+    });
+    const createObjectURL = vi
+      .spyOn(URL, "createObjectURL")
+      .mockReturnValue("blob:asset");
+    const { client, server } = assetServer((server) =>
+      server
+        .on("GET", "/v0/document-assets/{documentAssetId}", ({ params }) => ({
+          ...asset("available", 1),
+          id: params.documentAssetId,
+        }))
+        .on("GET", "/v0/document-assets/{documentAssetId}/content", download),
+    );
+    const resolver = createRoomDocumentAssetUrlResolver(client, {
+      maxConcurrentDownloads: 2,
+    });
+    const release = resolver.retain();
+    const settled = Promise.allSettled(
+      [1, 2, 3].map((index) =>
+        resolver.resolve(`document-asset:asset_${index}`),
+      ),
+    );
+    try {
+      await vi.waitFor(() => {
+        expect(
+          server.requestsTo("GET", "/v0/document-assets/{documentAssetId}"),
+        ).toHaveLength(3);
+        expect(download).toHaveBeenCalledTimes(2);
+      });
+      release();
+      await Promise.resolve();
+
+      const requests = server.requestsTo(
+        "GET",
+        "/v0/document-assets/{documentAssetId}/content",
+      );
+      expect(requests.map((request) => request.signal.aborted)).toEqual([
+        true,
+        true,
+      ]);
+      for (const outcome of await settled) {
+        expect(outcome).toMatchObject({
+          status: "rejected",
+          reason: { name: "AbortError" },
+        });
+      }
+      expect(download).toHaveBeenCalledTimes(2);
+      expect(createObjectURL).not.toHaveBeenCalled();
+    } finally {
+      release();
+      for (const completion of completions)
+        completion.resolve(new Response(new Blob(["1"])));
+      await settled;
+    }
   });
 
   it("repackages executable document media as an inert object URL", async () => {

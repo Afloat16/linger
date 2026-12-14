@@ -139,6 +139,7 @@ export function createRoomDocumentAssetUrlResolver(
 ): RoomDocumentAssetUrlResolver {
   const pendingByAsset = new Map<string, Promise<string>>();
   const objectUrls = new Set<string>();
+  const requests = new AbortController();
   const downloadGate = new AsyncGate(options.maxConcurrentDownloads ?? 2);
   const maxResidentBytes = options.maxResidentBytes ?? 128 << 20;
   let residentBytes = 0;
@@ -196,6 +197,7 @@ export function createRoomDocumentAssetUrlResolver(
             return;
           }
           disposed = true;
+          requests.abort();
           for (const objectUrl of objectUrls) {
             URL.revokeObjectURL(objectUrl);
           }
@@ -221,6 +223,7 @@ export function createRoomDocumentAssetUrlResolver(
           const metadata = await teamHubData(
             client.api.GET("/v0/document-assets/{documentAssetId}", {
               params: { path: { documentAssetId: assetId } },
+              signal: requests.signal,
             }),
           );
           if (
@@ -236,17 +239,19 @@ export function createRoomDocumentAssetUrlResolver(
           }
           residentBytes += metadata.size_bytes;
           try {
-            const content = await downloadGate.run(() =>
-              teamHubData(
+            const content = await downloadGate.run(() => {
+              requests.signal.throwIfAborted();
+              return teamHubData(
                 client.api.GET(
                   "/v0/document-assets/{documentAssetId}/content",
                   {
                     params: { path: { documentAssetId: assetId } },
                     parseAs: "blob",
+                    signal: requests.signal,
                   },
                 ),
-              ),
-            );
+              );
+            });
             if (content.size !== metadata.size_bytes) {
               throw new Error(
                 "TeamHub returned inconsistent Document Asset content.",
