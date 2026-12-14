@@ -123,10 +123,23 @@ func (t *SonioxTranscriber) recognize(ctx context.Context, payload []byte) (*son
 	if err != nil {
 		return nil, err
 	}
-	if err := t.poll(ctx, id); err != nil {
+	terminal, err := t.poll(ctx, id)
+	if terminal {
+		defer t.cleanupArchive(ctx, fileID, id)
+	}
+	if err != nil {
 		return nil, err
 	}
 	return t.transcript(ctx, id)
+}
+
+func (t *SonioxTranscriber) cleanupArchive(ctx context.Context, fileID, transcriptionID string) {
+	// These resources belong to one archive block. Cleanup is best effort and
+	// gets its own bounded budget even when the caller's deadline has expired.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	_ = t.doJSON(ctx, http.MethodDelete, t.baseURL+"/v1/transcriptions/"+url.PathEscape(transcriptionID), "", nil, nil)
+	_ = t.doJSON(ctx, http.MethodDelete, t.baseURL+"/v1/files/"+url.PathEscape(fileID), "", nil, nil)
 }
 
 func (t *SonioxTranscriber) upload(ctx context.Context, payload []byte) (string, error) {
@@ -175,20 +188,20 @@ func (t *SonioxTranscriber) submit(ctx context.Context, fileID string) (string, 
 	return parsed.ID, nil
 }
 
-func (t *SonioxTranscriber) poll(ctx context.Context, id string) error {
+func (t *SonioxTranscriber) poll(ctx context.Context, id string) (bool, error) {
 	for {
 		var parsed sonioxTranscriptionResponse
 		if err := t.doJSON(ctx, http.MethodGet, t.baseURL+"/v1/transcriptions/"+url.PathEscape(id), "", nil, &parsed); err != nil {
-			return err
+			return false, err
 		}
 		switch strings.ToLower(parsed.Status) {
 		case "completed":
-			return nil
+			return true, nil
 		case "error":
-			return ErrProviderFailure
+			return true, ErrProviderFailure
 		}
 		if err := waitPoll(ctx, 200*time.Millisecond); err != nil {
-			return err
+			return false, err
 		}
 	}
 }
@@ -221,6 +234,9 @@ func (t *SonioxTranscriber) doJSON(ctx context.Context, method, endpoint, conten
 	defer response.Body.Close()
 	if err := mapProviderHTTPStatus(response.StatusCode); err != nil {
 		return err
+	}
+	if parsed == nil {
+		return nil
 	}
 	decoder := json.NewDecoder(io.LimitReader(response.Body, 4<<20))
 	if err := decoder.Decode(parsed); err != nil {
