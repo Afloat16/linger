@@ -149,7 +149,12 @@ export function attachRoomDocumentCommentAnchor(input: {
 interface DocumentBlock {
   id: string;
   text: string;
-  textNodes: Y.XmlText[];
+  textNodes: PositionedTextNode[];
+}
+
+interface PositionedTextNode {
+  text: Y.XmlText;
+  offset: number;
 }
 
 function collectBlocks(document: Y.Doc): DocumentBlock[] {
@@ -157,16 +162,7 @@ function collectBlocks(document: Y.Doc): DocumentBlock[] {
   const visit = (node: Y.XmlElement | Y.XmlFragment): void => {
     if (node instanceof Y.XmlElement && node.nodeName === "blockContainer") {
       const id = node.getAttribute("id") ?? "";
-      const textNodes = ownTextNodes(node);
-      blocks.push({
-        id,
-        text: textNodes
-          .flatMap((text) =>
-            text.toDelta().map((delta: { insert: string }) => delta.insert),
-          )
-          .join(""),
-        textNodes,
-      });
+      blocks.push({ id, ...ownTextContent(node) });
     }
     for (const child of node.toArray()) {
       if (child instanceof Y.XmlElement) visit(child);
@@ -176,13 +172,23 @@ function collectBlocks(document: Y.Doc): DocumentBlock[] {
   return blocks;
 }
 
-function ownTextNodes(container: Y.XmlElement): Y.XmlText[] {
-  const result: Y.XmlText[] = [];
+function ownTextContent(container: Y.XmlElement): {
+  text: string;
+  textNodes: PositionedTextNode[];
+} {
+  let text = "";
+  const textNodes: PositionedTextNode[] = [];
   const pending = [...container.toArray()];
   while (pending.length > 0) {
     const node = pending.shift();
     if (node instanceof Y.XmlText) {
-      result.push(node);
+      textNodes.push({ text: node, offset: text.length });
+      text += node
+        .toDelta()
+        .map((delta: { insert: string }) => delta.insert)
+        .join("");
+    } else if (node instanceof Y.XmlElement && node.nodeName === "hardBreak") {
+      text += "\n";
     } else if (
       node instanceof Y.XmlElement &&
       node.nodeName !== "blockContainer"
@@ -190,7 +196,7 @@ function ownTextNodes(container: Y.XmlElement): Y.XmlText[] {
       pending.unshift(...node.toArray());
     }
   }
-  return result;
+  return { text, textNodes };
 }
 
 function contentProjection(document: Y.Doc): unknown {
@@ -253,26 +259,18 @@ function stringOccurrences(value: string, target: string): number[] {
 }
 
 function textRanges(
-  textNodes: Y.XmlText[],
+  textNodes: PositionedTextNode[],
   start: number,
   length: number,
 ): Array<{ text: Y.XmlText; offset: number; length: number }> {
   const result: Array<{ text: Y.XmlText; offset: number; length: number }> = [];
-  let position = 0;
-  let remaining = length;
-  for (const text of textNodes) {
-    const end = position + text.length;
-    if (remaining > 0 && start < end && start + length > position) {
-      const offset = Math.max(start - position, 0);
-      const selected = Math.min(text.length - offset, remaining);
-      if (selected > 0) {
-        result.push({ text, offset, length: selected });
-        remaining -= selected;
-      }
-    }
-    position = end;
+  for (const { text, offset: position } of textNodes) {
+    const from = Math.max(start, position);
+    const to = Math.min(start + length, position + text.length);
+    if (to > from)
+      result.push({ text, offset: from - position, length: to - from });
   }
-  return remaining === 0 ? result : [];
+  return result;
 }
 
 function deterministicCommentMarkName(
@@ -281,7 +279,7 @@ function deterministicCommentMarkName(
 ): string {
   const used = new Set<string>();
   for (const block of collectBlocks(document)) {
-    for (const text of block.textNodes) {
+    for (const { text } of block.textNodes) {
       for (const delta of text.toDelta()) {
         for (const name of Object.keys(delta.attributes ?? {})) used.add(name);
       }

@@ -82,6 +82,79 @@ describe("Room Document Comment anchor attachment", () => {
   });
 
   it.each([
+    {
+      name: "a quote spanning a line break",
+      quotedText: "release\n🎯 target",
+      contextBefore: "Intro\nBefore ",
+      contextAfter: " after\n",
+    },
+    {
+      name: "context ending with a line break",
+      quotedText: "target",
+      contextBefore: "Before release\n🎯 ",
+      contextAfter: " after\n",
+    },
+    {
+      name: "context starting with a line break",
+      quotedText: "release",
+      contextBefore: "Intro\nBefore ",
+      contextAfter: "\n🎯 target after",
+    },
+  ])("attaches $name without changing visible text", (input) => {
+    const source = documentState("Before release\n🎯 target after");
+    const result = attach(source, input);
+    expect(result.completeReferences).toEqual({
+      documentAssetIds: ["asset_diagram"],
+      documentThreadIds: ["thread_release"],
+    });
+    const replay = new Y.Doc();
+    try {
+      Y.applyUpdate(replay, source);
+      Y.applyUpdate(replay, result.update);
+      expect(blockIds(replay)).toEqual([
+        "intro-block",
+        "target-block",
+        "asset-block",
+      ]);
+      const nodes = Array.from(
+        replay.getXmlFragment("prosemirror").createTreeWalker(() => true),
+      );
+      const textNodes = nodes.filter((node) => node instanceof Y.XmlText);
+      expect(textNodes.map(plainText)).toEqual([
+        "Intro",
+        "Before release",
+        "🎯 target after",
+      ]);
+      expect(
+        nodes.filter(
+          (node) =>
+            node instanceof Y.XmlElement && node.nodeName === "hardBreak",
+        ),
+      ).toHaveLength(1);
+      const marked: string[] = [];
+      for (const node of textNodes) {
+        for (const delta of node.toDelta()) {
+          if (
+            Object.values(delta.attributes ?? {}).some(
+              (attribute) =>
+                typeof attribute === "object" &&
+                attribute !== null &&
+                "threadId" in attribute &&
+                attribute.threadId === "thread_release",
+            )
+          )
+            marked.push(delta.insert);
+        }
+      }
+      expect(marked.join("")).toBe(input.quotedText.replaceAll("\n", ""));
+      expect(Y.encodeStateAsUpdate(replay)).toEqual(result.stateBytes);
+      expect(attach(source, input).stateBytes).toEqual(result.stateBytes);
+    } finally {
+      replay.destroy();
+    }
+  });
+
+  it.each([
     { name: "bold text", start: 7, length: 7, mark: "bold", value: {} },
     {
       name: "linked text",
