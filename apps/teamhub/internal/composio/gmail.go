@@ -254,7 +254,7 @@ func authoredText(value string) string {
 		}
 	}
 	for index := len(lines) - 1; index >= 0; index-- {
-		if strings.TrimRight(lines[index], " \t") == "--" {
+		if lines[index] == "-- " {
 			lines = lines[:index]
 			break
 		}
@@ -350,6 +350,9 @@ func renderHTMLText(value string, authored bool) string {
 	walk(document)
 	lines := strings.FieldsFunc(output.String(), func(r rune) bool { return r == '\r' || r == '\n' })
 	for index := range lines {
+		if authored && lines[index] == "-- " {
+			continue
+		}
 		lines[index] = strings.Join(strings.Fields(lines[index]), " ")
 	}
 	return strings.Join(lines, "\n")
