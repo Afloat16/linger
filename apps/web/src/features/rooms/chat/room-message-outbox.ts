@@ -7,10 +7,11 @@ import type {
 import type { PendingRoomMessage } from "./message-row";
 
 const databaseName = "linger-room-message-outbox-v1";
-const databaseVersion = 2;
+const databaseVersion = 3;
 const intentStore = "message-intents";
 const accountIndex = "account-id";
 const createdAtIndex = "created-at";
+const scopeIndex = "room-scope";
 // An unsent intent is dropped after seven days, so its idempotency key never
 // outlives TeamHub's replay record and a late retry cannot post it twice.
 const intentRetentionMs = 7 * 24 * 60 * 60 * 1000;
@@ -91,13 +92,17 @@ export function createBrowserRoomMessageOutbox(): RoomMessageOutbox {
       );
       const records = await runRequest<StoredIntent[]>(
         transaction("readonly"),
-        (store) => store.getAll(),
+        (store) =>
+          store
+            .index(scopeIndex)
+            .getAll(
+              IDBKeyRange.only([scope.accountId, scope.tenantId, scope.roomId]),
+            ),
       );
-      return records.flatMap((record) => {
-        if (!sameScope(record.scope, scope)) return [];
+      return records.map((record) => {
         const intent = { ...record };
         delete (intent as Partial<StoredIntent>).key;
-        return [intent];
+        return intent;
       });
     },
     async put(intent) {
@@ -162,17 +167,25 @@ function createOutboxTransactionFactory(): OutboxTransactionFactory {
 function openDatabase(invalidate: () => void) {
   return new Promise<IDBDatabase>((resolve, reject) => {
     const request = indexedDB.open(databaseName, databaseVersion);
-    request.onupgradeneeded = () => {
+    request.onupgradeneeded = (event) => {
       const database = request.result;
       // Version 1 intents have no creation time and could never expire.
-      if (database.objectStoreNames.contains(intentStore)) {
-        database.deleteObjectStore(intentStore);
+      if (event.oldVersion < 2) {
+        if (database.objectStoreNames.contains(intentStore)) {
+          database.deleteObjectStore(intentStore);
+        }
+        const store = database.createObjectStore(intentStore, {
+          keyPath: "key",
+        });
+        store.createIndex(accountIndex, "scope.accountId", { unique: false });
+        store.createIndex(createdAtIndex, "createdAt", { unique: false });
       }
-      const store = database.createObjectStore(intentStore, {
-        keyPath: "key",
-      });
-      store.createIndex(accountIndex, "scope.accountId", { unique: false });
-      store.createIndex(createdAtIndex, "createdAt", { unique: false });
+      const store = request.transaction!.objectStore(intentStore);
+      store.createIndex(
+        scopeIndex,
+        ["scope.accountId", "scope.tenantId", "scope.roomId"],
+        { unique: false },
+      );
     };
     request.onsuccess = () => {
       const connection = request.result;

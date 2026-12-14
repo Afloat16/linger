@@ -175,7 +175,7 @@ describe("Browser Room Message Outbox recovery", () => {
     const intent = failedIntent();
     await outbox.put(intent);
     const upgraded = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open("linger-room-message-outbox-v1", 3);
+      const request = indexedDB.open("linger-room-message-outbox-v1", 4);
       request.onsuccess = () => resolve(request.result);
       request.onerror = () =>
         reject(request.error ?? new Error("IndexedDB request failed"));
@@ -258,6 +258,101 @@ describe("Browser Room Message Outbox recovery", () => {
     await expect(
       createBrowserRoomMessageOutbox().list(failedIntent().scope),
     ).resolves.toEqual([]);
+  });
+
+  it("materializes only the requested Room instead of unrelated attachment records", async () => {
+    const { outbox } = setup();
+    const wanted = failedIntent();
+    await outbox.put(wanted);
+    const unrelatedFile = new File([new Uint8Array(64 * 1024)], "other.bin");
+    for (let index = 0; index < 40; index += 1) {
+      const scope = { ...wanted.scope };
+      if (index % 3 === 0) scope.accountId = `other-account-${index}`;
+      else if (index % 3 === 1) scope.tenantId = `other-tenant-${index}`;
+      else scope.roomId = `other-room-${index}`;
+      await outbox.put({
+        ...wanted,
+        clientId: `unrelated-${index}`,
+        scope,
+        attachments: [],
+        attachmentInputs: [{ clientId: "other-file", file: unrelatedFile }],
+      });
+    }
+
+    // fake-indexeddb uses the platform structured clone for records it returns.
+    // Count materialized records, independent of the query API used to fetch them.
+    const clone = vi.spyOn(globalThis, "structuredClone");
+    const restored = await outbox.list(wanted.scope);
+    const materializedIds = clone.mock.calls.flatMap(([value]) =>
+      value && typeof value === "object" && "clientId" in value
+        ? [value.clientId]
+        : [],
+    );
+    clone.mockRestore();
+
+    expect(restored).toMatchObject([{ clientId: wanted.clientId }]);
+    expect(await restored[0]!.attachmentInputs[0]!.file.text()).toBe("report");
+    expect(materializedIds).toEqual([wanted.clientId]);
+  });
+
+  it("upgrades version 2 without losing current intents or attachment bytes", async () => {
+    const { outbox, connections } = setup();
+    const wanted = failedIntent();
+    const other = {
+      ...wanted,
+      clientId: "other-account-message",
+      scope: { ...wanted.scope, accountId: "other-account" },
+    };
+    const expired = {
+      ...wanted,
+      clientId: "expired-message",
+      createdAt: Date.now() - 8 * 24 * 60 * 60 * 1000,
+    };
+    await new Promise<void>((resolve, reject) => {
+      const request = indexedDB.open("linger-room-message-outbox-v1", 2);
+      request.onupgradeneeded = () => {
+        const store = request.result.createObjectStore("message-intents", {
+          keyPath: "key",
+        });
+        store.createIndex("account-id", "scope.accountId", { unique: false });
+        store.createIndex("created-at", "createdAt", { unique: false });
+        for (const intent of [wanted, other, expired]) {
+          const key = [
+            intent.scope.accountId,
+            intent.scope.tenantId,
+            intent.scope.roomId,
+            intent.clientId,
+          ]
+            .map(encodeURIComponent)
+            .join(":");
+          store.put({ ...intent, key });
+        }
+      };
+      request.onsuccess = () => {
+        request.result.close();
+        resolve();
+      };
+      request.onerror = () =>
+        reject(request.error ?? new Error("IndexedDB request failed"));
+    });
+
+    const restored = await outbox.list(wanted.scope);
+    expect(connections.at(-1)!.version).toBe(3);
+    expect(restored).toMatchObject([
+      {
+        clientId: wanted.clientId,
+        idempotencyKey: wanted.idempotencyKey,
+        body: wanted.body,
+      },
+    ]);
+    expect(await restored[0]!.attachmentInputs[0]!.file.text()).toBe("report");
+    await outbox.clearAccount(wanted.scope.accountId);
+    expect(await outbox.list(wanted.scope)).toEqual([]);
+    expect(await outbox.list(other.scope)).toMatchObject([
+      { clientId: other.clientId },
+    ]);
+    await outbox.remove(other.scope, other.clientId);
+    expect(await outbox.list(other.scope)).toEqual([]);
   });
 });
 
