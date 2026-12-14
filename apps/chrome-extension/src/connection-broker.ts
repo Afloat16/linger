@@ -321,7 +321,8 @@ export class ConnectionBroker {
       if (
         owned.createdByExtension &&
         tab &&
-        (!tab.url || tab.url === "about:blank")
+        (!tab.url || tab.url === "about:blank") &&
+        (!tab.pendingUrl || tab.pendingUrl === "about:blank")
       ) {
         tabsToClose.push(owned.tabId);
       }

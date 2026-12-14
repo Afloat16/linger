@@ -31,6 +31,9 @@ local Linger Computer Daemon.
   `manage.html` detaches all debuggers and removes authorization on both sides
   (persisting offline revocation tombstones when the Daemon is unreachable).
 
+Normal session disconnects preserve tabs that have loaded a page or are still
+navigating to one, and remove unused blank tabs.
+
 ## Local Development & Unpacked Loading
 
 ```bash

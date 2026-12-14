@@ -296,6 +296,70 @@ function createFakeChrome() {
 }
 
 describe("ConnectionBroker", () => {
+  it.each([
+    {
+      url: undefined,
+      pendingUrl: "https://example.com/report",
+      preserve: true,
+    },
+    {
+      url: "about:blank",
+      pendingUrl: "https://example.com/report",
+      preserve: true,
+    },
+    { url: "about:blank", pendingUrl: undefined, preserve: false },
+    { url: "about:blank", pendingUrl: "about:blank", preserve: false },
+    {
+      url: "https://example.com/report",
+      pendingUrl: undefined,
+      preserve: true,
+    },
+  ])(
+    "cleans up a disconnected tab at $url with pending URL $pendingUrl",
+    async ({ url, pendingUrl, preserve }) => {
+      const fake = createFakeChrome();
+      const listeners = new ChromeListeners();
+      const registry = new TabRegistry(fake.api, listeners);
+      const groups = new TabGroupManager(fake.api, registry, listeners);
+      await Promise.all([registry.ready, groups.ready]);
+      const broker = new ConnectionBroker(
+        fake.api,
+        registry,
+        groups,
+        listeners,
+        async () => new FakeChannel(),
+      );
+      const sessionId = await broker.connectDirect(
+        "ws://127.0.0.1:41022/extension/navigation",
+        { grantId: "grant-navigation", clientName: "Agent", background: true },
+      );
+      const tabId = broker.status()[0]!.tabIds[0]!;
+      await vi.waitFor(() =>
+        expect(fake.tabs.get(tabId)?.groupId).toBeDefined(),
+      );
+      const groupId = fake.tabs.get(tabId)!.groupId!;
+      fake.tabs.set(tabId, {
+        ...fake.tabs.get(tabId)!,
+        url,
+        pendingUrl,
+      });
+
+      broker.disconnectSession(sessionId);
+
+      await vi.waitFor(() => {
+        expect(broker.status()).toEqual([]);
+        expect(registry.ownerOf(tabId)).toBeUndefined();
+        if (preserve) {
+          expect(fake.groups.get(groupId)?.color).toBe("grey");
+        } else {
+          expect(fake.tabs.has(tabId)).toBe(false);
+        }
+      });
+      expect(fake.tabs.has(tabId)).toBe(preserve);
+      if (preserve) expect(fake.tabs.get(tabId)?.pendingUrl).toBe(pendingUrl);
+    },
+  );
+
   it("attaches directly in the background without stealing focus and isolates multi-agent tabs", async () => {
     const fake = createFakeChrome();
     const listeners = new ChromeListeners();
