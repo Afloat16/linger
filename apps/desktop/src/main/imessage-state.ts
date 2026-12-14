@@ -110,21 +110,32 @@ export class IMessageStateStore implements ChannelStore, ChannelStateReset {
   }
 
   clear(): void {
-    this.#value = {};
     rmSync(this.#file, { force: true });
+    this.#value = {};
   }
 
   resetTarget(): void {
     const { replyChatId: _chat, pendingCard: _card, ...rest } = this.#value;
-    this.#value = rest;
-    this.update({});
+    this.#write(rest);
   }
 
   update(patch: Partial<ChannelState>): void {
-    this.#value = channelState.parse({ ...this.#value, ...patch });
+    this.#write(channelState.parse({ ...this.#value, ...patch }));
+  }
+
+  #write(value: ChannelState): void {
     mkdirSync(path.dirname(this.#file), { recursive: true, mode: 0o700 });
     const staged = `${this.#file}.${randomBytes(4).toString("hex")}.tmp`;
-    writeFileSync(staged, `${JSON.stringify(this.#value)}\n`, { mode: 0o600 });
-    renameSync(staged, this.#file);
+    try {
+      writeFileSync(staged, `${JSON.stringify(value)}\n`, { mode: 0o600 });
+      renameSync(staged, this.#file);
+      this.#value = value;
+    } finally {
+      try {
+        rmSync(staged, { force: true });
+      } catch {
+        // A staging cleanup failure must not hide the persistence result.
+      }
+    }
   }
 }
