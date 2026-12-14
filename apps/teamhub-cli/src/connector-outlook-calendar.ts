@@ -892,6 +892,7 @@ export async function executeOutlookCalendar(
 
     for (const calId of ownCalendars) {
       let pageToken: unknown = undefined;
+      const seenTokens = new Set<unknown>();
       for (let page = 0; page < MAX_FREE_CALENDAR_PAGES; page++) {
         const raw = await runtime.call(
           "OUTLOOK_GET_CALENDAR_VIEW",
@@ -907,11 +908,17 @@ export async function executeOutlookCalendar(
         const { rows, token } = extractOutlookList(raw, "events");
         busy.push(...outlookBusyFromEvents(rows, startMs, endMs));
         if (!token) break;
+        if (seenTokens.has(token))
+          throw new CliError(
+            "incomplete_response",
+            "Calendar availability repeated a continuation token; retry the query.",
+          );
         if (page === MAX_FREE_CALENDAR_PAGES - 1)
           throw new CliError(
             "incomplete_response",
             "Calendar availability exceeded the page limit; shorten the query window.",
           );
+        seenTokens.add(token);
         pageToken = token;
       }
     }

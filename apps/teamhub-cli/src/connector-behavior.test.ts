@@ -2949,6 +2949,86 @@ describe("outlook-calendar connector", () => {
     }
   });
 
+  it.each([
+    { name: "an immediate repeat", tokens: ["page_2", "page_2"] },
+    { name: "a longer cycle", tokens: ["page_2", "page_3", "page_2"] },
+  ])("stops repeated availability pages after $name", async ({ tokens }) => {
+    const seen: unknown[] = [];
+    const f = await fixture("outlook", (slug, args) => {
+      expect(slug).toBe("OUTLOOK_GET_CALENDAR_VIEW");
+      seen.push(args.page_token);
+      return {
+        value: [],
+        next_page_token: tokens[Math.min(seen.length - 1, tokens.length - 1)],
+      };
+    });
+    const result = await f.run([
+      "outlook-calendar",
+      "free",
+      "--from",
+      "2026-11-21T09:00:00Z",
+      "--to",
+      "2026-11-21T14:00:00Z",
+    ]);
+    expect(result.error.error.code).toBe("incomplete_response");
+    expect(result.result).toBeUndefined();
+    expect(seen).toEqual([undefined, ...tokens.slice(0, -1)]);
+  });
+
+  it("keeps separate continuation histories for each availability calendar", async () => {
+    const seen: Json[] = [];
+    const f = await fixture("outlook", (slug, args) => {
+      expect(slug).toBe("OUTLOOK_GET_CALENDAR_VIEW");
+      seen.push({
+        calendar: args.calendar_id ?? "primary",
+        token: args.page_token,
+      });
+      if (!args.page_token) return { value: [], next_page_token: "page_2" };
+      const start = args.calendar_id ? "11:00:00" : "09:00:00";
+      const end = args.calendar_id ? "12:00:00" : "10:00:00";
+      return {
+        value: [
+          {
+            showAs: "busy",
+            start: { dateTime: `2026-11-21T${start}`, timeZone: "UTC" },
+            end: { dateTime: `2026-11-21T${end}`, timeZone: "UTC" },
+          },
+        ],
+      };
+    });
+    const result = await f.run([
+      "outlook-calendar",
+      "free",
+      "--from",
+      "2026-11-21T09:00:00Z",
+      "--to",
+      "2026-11-21T14:00:00Z",
+      "--calendar",
+      "primary",
+      "--calendar",
+      "cal_team",
+    ]);
+    expect(result.code, JSON.stringify(result.error)).toBe(0);
+    expect(seen).toEqual([
+      { calendar: "primary", token: undefined },
+      { calendar: "primary", token: "page_2" },
+      { calendar: "cal_team", token: undefined },
+      { calendar: "cal_team", token: "page_2" },
+    ]);
+    expect(result.result.slots).toEqual([
+      {
+        start: "2026-11-21T10:00:00Z",
+        end: "2026-11-21T11:00:00Z",
+        durationMinutes: 60,
+      },
+      {
+        start: "2026-11-21T12:00:00Z",
+        end: "2026-11-21T14:00:00Z",
+        durationMinutes: 120,
+      },
+    ]);
+  });
+
   it("creates with --teams, updates attendees, rejects recurring/non-organizer writes, and cancels or deletes appropriately", async () => {
     let currentEvent: Json = {
       id: "evt_1",
