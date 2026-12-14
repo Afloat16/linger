@@ -1200,24 +1200,34 @@ async function replyMail(
     profile.emailAddress,
     "mailbox identity",
   ).toLowerCase();
-  const primary = parseAddresses(
-    header(raw, "reply-to") ?? raw.sender ?? header(raw, "from"),
-  );
-  const to = [
+  const sender = mail.from as Json | undefined;
+  const ownMessage =
+    typeof sender?.email === "string" && sender.email.toLowerCase() === own;
+  const primary = ownMessage
+    ? ((mail.to as Json[] | undefined) ?? [])
+    : parseAddresses(
+        header(raw, "reply-to") ?? raw.sender ?? header(raw, "from"),
+      );
+  const seenRecipients = new Set([own]);
+  const uniqueRecipients = (addresses: Json[]): string[] =>
+    addresses
+      .map((address) => String(address.email))
+      .filter((address) => {
+        const key = address.toLowerCase();
+        if (seenRecipients.has(key)) return false;
+        seenRecipients.add(key);
+        return true;
+      });
+  const to = uniqueRecipients([
     ...primary,
     ...(input.replyAll ? ((mail.to as Json[] | undefined) ?? []) : []),
-  ]
-    .map((x) => String(x.email))
-    .filter((x) => x.toLowerCase() !== own);
-  const unique = [...new Set(to)];
-  if (!unique.length)
+  ]);
+  if (!to.length)
     throw new CliError("invalid_input", "No valid reply recipient remains.", {
       operation_rejected: true,
     });
   const cc = input.replyAll
-    ? ((mail.cc as Json[] | undefined) ?? [])
-        .map((x) => String(x.email))
-        .filter((x) => x.toLowerCase() !== own && !unique.includes(x))
+    ? uniqueRecipients((mail.cc as Json[] | undefined) ?? [])
     : undefined;
   const attachment = runtime.files.length
     ? await Promise.all(
@@ -1233,8 +1243,8 @@ async function replyMail(
       optionalFields({
         attachment,
         thread_id: requiredString(mail.threadId, "thread ID"),
-        recipient_email: unique[0],
-        extra_recipients: unique.slice(1),
+        recipient_email: to[0],
+        extra_recipients: to.slice(1),
         cc,
         message_body: input.content,
         is_html: input.bodyFormat === "html",

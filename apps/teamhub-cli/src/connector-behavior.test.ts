@@ -344,6 +344,161 @@ describe("reviewed Connector command boundaries", () => {
     expect((await f.run(command)).code).toBe(0);
     expect(f.calls.filter((x) => x.url.endsWith("/execute"))).toHaveLength(1);
   });
+  it.each([
+    {
+      name: "an own-sent follow-up",
+      from: "Owner <OWNER@example.test>",
+      replyTo: undefined,
+      replyAll: false,
+      to: "Alice@example.test, bob@example.test, owner@example.test",
+      cc: "Charlie@example.test",
+      expectedTo: ["Alice@example.test", "bob@example.test"],
+      expectedCc: undefined,
+    },
+    {
+      name: "an own-sent follow-up with a Reply-To address",
+      from: "owner@example.test",
+      replyTo: "alternate@example.test",
+      replyAll: false,
+      to: "Alice@example.test",
+      cc: "charlie@example.test",
+      expectedTo: ["Alice@example.test"],
+      expectedCc: undefined,
+    },
+    {
+      name: "an own-sent reply-all",
+      from: "owner@example.test",
+      replyTo: undefined,
+      replyAll: true,
+      to: "Alice@example.test, alice@example.test, owner@example.test",
+      cc: "ALICE@example.test, Charlie@example.test, charlie@example.test, OWNER@example.test",
+      expectedTo: ["Alice@example.test"],
+      expectedCc: ["Charlie@example.test"],
+    },
+    {
+      name: "a received message's Reply-To",
+      from: "alice@example.test",
+      replyTo: "HelpDesk@example.test",
+      replyAll: false,
+      to: "owner@example.test, bob@example.test",
+      cc: "charlie@example.test",
+      expectedTo: ["HelpDesk@example.test"],
+      expectedCc: undefined,
+    },
+    {
+      name: "a received reply-all with case variants",
+      from: "alice@example.test",
+      replyTo: "HelpDesk@example.test",
+      replyAll: true,
+      to: "owner@example.test, helpdesk@example.test, Bob@example.test",
+      cc: "HELPDESK@example.test, bob@example.test, Charlie@example.test, charlie@example.test",
+      expectedTo: ["HelpDesk@example.test", "Bob@example.test"],
+      expectedCc: ["Charlie@example.test"],
+    },
+    {
+      name: "a received message without Reply-To",
+      from: "Alice@example.test",
+      replyTo: undefined,
+      replyAll: false,
+      to: "owner@example.test",
+      cc: "charlie@example.test",
+      expectedTo: ["Alice@example.test"],
+      expectedCc: undefined,
+    },
+  ])("resolves Gmail reply recipients for $name", async (testCase) => {
+    const sent: Json[] = [];
+    const f = await fixture("gmail", (slug, args) => {
+      if (slug === "GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID")
+        return {
+          ...mail,
+          payload: {
+            ...mail.payload,
+            headers: [
+              { name: "From", value: testCase.from },
+              { name: "To", value: testCase.to },
+              { name: "Cc", value: testCase.cc },
+              { name: "Bcc", value: "hidden@example.test" },
+              ...(testCase.replyTo
+                ? [{ name: "Reply-To", value: testCase.replyTo }]
+                : []),
+            ],
+          },
+        };
+      if (slug === "GMAIL_GET_PROFILE")
+        return { emailAddress: "owner@example.test" };
+      expect(slug).toBe("GMAIL_REPLY_TO_THREAD");
+      sent.push(args);
+      return { id: "reply_one", threadId: "thread_one" };
+    });
+    const result = await f.run([
+      "gmail",
+      "reply",
+      "message_one",
+      "--content",
+      "Follow-up",
+      ...(testCase.replyAll ? ["--all"] : []),
+    ]);
+    expect(result.code, JSON.stringify(result.error)).toBe(0);
+    expect(sent).toEqual([
+      {
+        thread_id: "thread_one",
+        recipient_email: testCase.expectedTo[0],
+        extra_recipients: testCase.expectedTo.slice(1),
+        ...(testCase.expectedCc ? { cc: testCase.expectedCc } : {}),
+        message_body: "Follow-up",
+        is_html: false,
+      },
+    ]);
+  });
+
+  it.each([
+    {
+      from: "OWNER@example.test",
+      to: "owner@example.test",
+      replyTo: undefined,
+    },
+    {
+      from: "alice@example.test",
+      to: "owner@example.test, bob@example.test",
+      replyTo: "owner@example.test",
+    },
+  ])(
+    "rejects a Gmail reply without an external recipient before sending: %j",
+    async ({ from, to, replyTo }) => {
+      const executed: string[] = [];
+      const f = await fixture("gmail", (slug) => {
+        executed.push(slug);
+        if (slug === "GMAIL_GET_PROFILE")
+          return { emailAddress: "owner@example.test" };
+        expect(slug).toBe("GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID");
+        return {
+          ...mail,
+          payload: {
+            ...mail.payload,
+            headers: [
+              { name: "From", value: from },
+              { name: "To", value: to },
+              { name: "Bcc", value: "hidden@example.test" },
+              ...(replyTo ? [{ name: "Reply-To", value: replyTo }] : []),
+            ],
+          },
+        };
+      });
+      const result = await f.run([
+        "gmail",
+        "reply",
+        "message_one",
+        "--content",
+        "Follow-up",
+      ]);
+      expect(result.error.error.code).toBe("invalid_input");
+      expect(executed).toEqual([
+        "GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID",
+        "GMAIL_GET_PROFILE",
+      ]);
+    },
+  );
+
   it("retains unconsumed Gmail thread messages and binds the next page to its account", async () => {
     const f = await fixture("gmail", (slug) =>
       slug === "GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID"
