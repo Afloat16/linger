@@ -1484,6 +1484,114 @@ describe("ConnectionBroker", () => {
     }
   });
 
+  it.each([true, false])(
+    "recovers an initial closed window when another normal window is available: %s",
+    async (hasReplacement) => {
+      const fake = createFakeChrome();
+      const listeners = new ChromeListeners();
+      const registry = new TabRegistry(fake.api, listeners);
+      const groups = new TabGroupManager(fake.api, registry, listeners);
+      await Promise.all([registry.ready, groups.ready]);
+      const createTab = fake.api.tabs.create;
+      const requestedWindows: Array<number | undefined> = [];
+      let selectedWindowClosed = false;
+      let newWindowCreated = false;
+      fake.api.tabs.create = async (props) => {
+        requestedWindows.push(props.windowId);
+        if (props.windowId === 1) {
+          selectedWindowClosed = true;
+          throw new Error("No window with id: 1.");
+        }
+        return createTab(props);
+      };
+      fake.api.windows.getAll = async () => {
+        expect(selectedWindowClosed).toBe(true);
+        return hasReplacement
+          ? [{ id: 2, type: "normal", focused: false }]
+          : [{ id: 3, type: "popup", focused: false }];
+      };
+      fake.api.windows.create = async (props) => {
+        newWindowCreated = true;
+        expect(props).toEqual({
+          url: "about:blank",
+          focused: false,
+          type: "normal",
+        });
+        const tab = await createTab({
+          url: "about:blank",
+          active: false,
+          windowId: 2,
+        });
+        return { id: 2, type: "normal", focused: false, tabs: [tab] };
+      };
+      const channel = new FakeChannel();
+      const broker = new ConnectionBroker(
+        fake.api,
+        registry,
+        groups,
+        listeners,
+        async () => channel,
+      );
+      try {
+        await broker.connectDirect(
+          "ws://127.0.0.1:41023/extension/closed-window",
+          {
+            grantId: "grant-window",
+            clientName: "Agent",
+            background: true,
+          },
+        );
+        const tabId = broker.status()[0]!.tabIds[0]!;
+        expect(fake.tabs.get(tabId)).toMatchObject({
+          windowId: 2,
+          active: false,
+        });
+        expect(requestedWindows).toEqual(hasReplacement ? [1, 2] : [1]);
+        expect(newWindowCreated).toBe(!hasReplacement);
+        expect(fake.windowFocusUpdates).toEqual([]);
+        expect(channel.closed).toBe(false);
+      } finally {
+        broker.disconnectAll("test cleanup");
+      }
+    },
+  );
+
+  it("keeps an unrelated initial tab error when the selected window still exists", async () => {
+    const fake = createFakeChrome();
+    const listeners = new ChromeListeners();
+    const registry = new TabRegistry(fake.api, listeners);
+    const groups = new TabGroupManager(fake.api, registry, listeners);
+    await Promise.all([registry.ready, groups.ready]);
+    const failure = new Error("Tab creation is unavailable");
+    fake.api.tabs.create = async () => {
+      throw failure;
+    };
+    let createdWindow = false;
+    fake.api.windows.create = async () => {
+      createdWindow = true;
+      return { id: 2 };
+    };
+    const channel = new FakeChannel();
+    const broker = new ConnectionBroker(
+      fake.api,
+      registry,
+      groups,
+      listeners,
+      async () => channel,
+    );
+
+    await expect(
+      broker.connectDirect("ws://127.0.0.1:41024/extension/failed-window", {
+        grantId: "grant-window",
+        clientName: "Agent",
+        background: true,
+      }),
+    ).rejects.toBe(failure);
+    expect(createdWindow).toBe(false);
+    expect(broker.status()).toEqual([]);
+    expect(channel.closed).toBe(true);
+  });
+
   it("creates follow-up agent tabs inside the session's existing window", async () => {
     const fake = createFakeChrome();
     const listeners = new ChromeListeners();

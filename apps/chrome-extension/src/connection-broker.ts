@@ -99,11 +99,36 @@ export class ConnectionBroker {
         async () => {
           const targetWindow = await this.#findBackgroundWindowId();
           if (targetWindow !== undefined) {
-            return await this.#api.tabs.create({
-              url: "about:blank",
-              active: !options.background,
-              windowId: targetWindow,
-            });
+            try {
+              return await this.#api.tabs.create({
+                url: "about:blank",
+                active: !options.background,
+                windowId: targetWindow,
+              });
+            } catch (error) {
+              const remainingWindows = await this.#api.windows
+                .getAll()
+                .catch(() => undefined);
+              if (
+                remainingWindows === undefined ||
+                remainingWindows.some((window) => window.id === targetWindow)
+              ) {
+                throw error;
+              }
+              // The selected window closed between lookup and tab creation.
+              const replacement = remainingWindows.find(
+                (window) =>
+                  window.id !== undefined &&
+                  (window.type === undefined || window.type === "normal"),
+              );
+              if (replacement?.id !== undefined) {
+                return await this.#api.tabs.create({
+                  url: "about:blank",
+                  active: !options.background,
+                  windowId: replacement.id,
+                });
+              }
+            }
           }
           if (typeof this.#api.windows.create === "function") {
             const createdWin = await this.#api.windows.create({

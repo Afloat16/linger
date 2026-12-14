@@ -13,7 +13,8 @@ local Linger Computer Daemon.
   ephemeral loopback relay URLs directly to the service worker. Agents open
   isolated background tabs inside a single shared purple `Linger` Chrome Tab
   Group per window without flashing `connect.html` or pulling Chrome to the
-  foreground.
+  foreground. If the selected window closes during connection, the extension
+  uses another normal window or opens a background window for the session.
 - **Strict per-tab isolation & navigation boundaries**: Each Agent session only
   controls tabs it owns, cannot access browser-wide cookie/storage/target CDP
   APIs, and cannot navigate or attach to privileged browser, extension, or
