@@ -65,6 +65,14 @@ export type RoomComposerDocumentReference =
   TeamHubMessageDocumentReference & {};
 
 const draftListeners = new Set<() => void>();
+const inMemoryDrafts = new Map<string, string | null>();
+let pendingStorageClear = false;
+
+/** Clears tab-local state between tests sharing the module cache. */
+export function resetRoomComposerDraftsForTest() {
+  inMemoryDrafts.clear();
+  pendingStorageClear = false;
+}
 
 /** Calls `listener` after any Room composer draft in this tab changes. */
 export function subscribeRoomComposerDrafts(listener: () => void) {
@@ -82,7 +90,10 @@ export function readRoomComposerDraft(
   scope: RoomDraftScope,
 ): RoomComposerDraft {
   try {
-    const stored = resolveLocalStorage()?.getItem(roomComposerDraftKey(scope));
+    const key = roomComposerDraftKey(scope);
+    const stored = inMemoryDrafts.has(key)
+      ? inMemoryDrafts.get(key)
+      : resolveLocalStorage()?.getItem(key);
     return stored ? parseComposerDraft(stored) : emptyComposerDraft();
   } catch {
     return emptyComposerDraft();
@@ -94,18 +105,20 @@ export function writeRoomComposerDraft(
   draft: RoomComposerDraft,
 ) {
   try {
-    const storage = resolveLocalStorage();
-    if (
+    const key = roomComposerDraftKey(scope);
+    const stored =
       !draft.body &&
       draft.documentContexts.length === 0 &&
       !draft.voiceMaterials?.length
-    ) {
-      storage?.removeItem(roomComposerDraftKey(scope));
-    } else {
-      storage?.setItem(
-        roomComposerDraftKey(scope),
-        JSON.stringify({ ...draft, format: composerDraftFormat }),
-      );
+        ? null
+        : JSON.stringify({ ...draft, format: composerDraftFormat });
+    // Keep a serialized snapshot, including deletions, until storage accepts it.
+    inMemoryDrafts.set(key, stored);
+    const storage = resolveLocalStorage();
+    if (storage) {
+      if (stored === null) storage.removeItem(key);
+      else storage.setItem(key, stored);
+      inMemoryDrafts.delete(key);
     }
   } catch {
     // The composer remains usable in memory when browser storage is unavailable.
@@ -114,23 +127,10 @@ export function writeRoomComposerDraft(
 }
 
 export function clearRoomDrafts() {
+  inMemoryDrafts.clear();
+  pendingStorageClear = true;
   try {
-    const storage = resolveLocalStorage();
-
-    if (!storage) {
-      return;
-    }
-
-    for (let index = storage.length - 1; index >= 0; index -= 1) {
-      const key = storage.key(index);
-
-      if (
-        key?.startsWith(roomComposerDraftPrefix) ||
-        key?.startsWith(roomComposerHistoryPrefix)
-      ) {
-        storage.removeItem(key);
-      }
-    }
+    resolveLocalStorage();
   } catch {
     // Storage can be unavailable in privacy-restricted browser contexts.
   }
@@ -218,7 +218,22 @@ function roomScopeKey(prefix: string, scope: RoomDraftScope) {
 }
 
 function resolveLocalStorage() {
-  return typeof window === "undefined" ? undefined : window.localStorage;
+  const storage =
+    typeof window === "undefined" ? undefined : window.localStorage;
+  if (storage && pendingStorageClear) {
+    // A failed sign-out cleanup must finish before old data can be read again.
+    for (let index = storage.length - 1; index >= 0; index -= 1) {
+      const key = storage.key(index);
+      if (
+        key?.startsWith(roomComposerDraftPrefix) ||
+        key?.startsWith(roomComposerHistoryPrefix)
+      ) {
+        storage.removeItem(key);
+      }
+    }
+    pendingStorageClear = false;
+  }
+  return storage;
 }
 
 function parseComposerDraft(stored: string): RoomComposerDraft {

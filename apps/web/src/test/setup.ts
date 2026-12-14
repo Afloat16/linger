@@ -3,6 +3,7 @@ import { afterEach, vi } from "vitest";
 
 import { resetComposerAttachmentDraftsForTest } from "@/features/rooms/chat/composer-attachment-drafts";
 import { resetRecentOwnSendsForTest } from "@/features/rooms/chat/recent-own-sends";
+import { resetRoomComposerDraftsForTest } from "@/features/rooms/room-drafts";
 import { resetLanguageForTest } from "@/i18n/language";
 import { setRoomDiagnosticsEnabledForTest } from "@/lib/room-diagnostics";
 import { restoreGlobalProperties } from "@/test/global-properties";
@@ -204,6 +205,7 @@ afterEach(() => {
     resetDocumentGlobals();
     resetComposerAttachmentDraftsForTest();
     resetRecentOwnSendsForTest();
+    resetRoomComposerDraftsForTest();
     // The language on screen is module state the files of a worker share.
     resetLanguageForTest();
     resetRoomTimelineReadingPositions?.();

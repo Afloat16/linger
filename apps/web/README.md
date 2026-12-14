@@ -7,3 +7,7 @@ Commands, conventions and boundaries are in [AGENTS.md](./AGENTS.md).
 Inline Document mentions in Room messages show a file icon and the current
 Document title when available, falling back to the original mention text.
 They open the referenced Document without adding a separate file card.
+
+Room composer drafts stay available while navigating within the current tab
+when browser storage is full or unavailable. This memory fallback lasts until
+the tab closes, and local sign-out clears it along with stored drafts.

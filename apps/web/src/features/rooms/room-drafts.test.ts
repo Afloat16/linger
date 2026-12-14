@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defineGlobalProperty } from "@/test/global-properties";
 
 import {
@@ -23,7 +23,139 @@ describe("Room drafts", () => {
       configurable: true,
       value: createTestStorage(),
     });
+    clearRoomDrafts();
   });
+
+  afterEach(() => vi.restoreAllMocks());
+
+  it("keeps failed writes scoped in memory instead of restoring stale stored drafts", () => {
+    writeRoomComposerDraft(firstRoom, textDraft("previously saved"));
+    vi.spyOn(window.localStorage, "setItem").mockImplementation(() => {
+      throw new DOMException("Quota exceeded", "QuotaExceededError");
+    });
+    const scopes = [
+      firstRoom,
+      { ...firstRoom, accountId: "account-2" },
+      { ...firstRoom, tenantId: "tenant-2" },
+      { ...firstRoom, roomId: "room-2" },
+      { ...firstRoom, threadId: "message-1" },
+    ];
+
+    scopes.forEach((scope, index) => {
+      writeRoomComposerDraft(scope, textDraft(`unsent ${index}`));
+    });
+
+    scopes.forEach((scope, index) => {
+      expect(readRoomComposerDraft(scope)).toEqual(
+        textDraft(`unsent ${index}`),
+      );
+    });
+  });
+
+  it("keeps immutable draft snapshots and resumes stored reads after a successful write", () => {
+    const storage = window.localStorage;
+    const full = vi.spyOn(storage, "setItem").mockImplementation(() => {
+      throw new DOMException("Quota exceeded", "QuotaExceededError");
+    });
+    const draft = {
+      ...textDraft("unsent"),
+      documentReferences: [{ documentId: "document-1", token: "@Report" }],
+    };
+    writeRoomComposerDraft(firstRoom, draft);
+    draft.body = "changed outside the writer";
+    draft.documentReferences[0]!.token = "@Changed";
+    const restored = readRoomComposerDraft(firstRoom);
+    expect(restored.body).toBe("unsent");
+    expect(restored.documentReferences[0]!.token).toBe("@Report");
+    restored.body = "changed outside the reader";
+    expect(readRoomComposerDraft(firstRoom).body).toBe("unsent");
+
+    full.mockRestore();
+    writeRoomComposerDraft(firstRoom, textDraft("saved again"));
+    const key = "linger.room-composer-draft:account-1:tenant-1:room-1";
+    const saved = JSON.parse(storage.getItem(key)!) as Record<string, unknown>;
+    storage.setItem(key, JSON.stringify({ ...saved, body: "another tab" }));
+    expect(readRoomComposerDraft(firstRoom).body).toBe("another tab");
+  });
+
+  it("keeps a deletion tombstone when removing a saved draft fails", () => {
+    writeRoomComposerDraft(firstRoom, textDraft("already sent"));
+    const remove = vi
+      .spyOn(window.localStorage, "removeItem")
+      .mockImplementation(() => {
+        throw new DOMException("Unavailable", "SecurityError");
+      });
+
+    writeRoomComposerDraft(firstRoom, textDraft(""));
+    expect(readRoomComposerDraft(firstRoom)).toEqual(textDraft(""));
+    remove.mockRestore();
+    expect(readRoomComposerDraft(firstRoom)).toEqual(textDraft(""));
+    writeRoomComposerDraft(firstRoom, textDraft(""));
+    expect(window.localStorage.length).toBe(0);
+  });
+
+  it("clears fallback drafts and retries failed sign-out cleanup before reading old data", () => {
+    writeRoomComposerDraft(firstRoom, textDraft("saved draft"));
+    appendRoomComposerHistory(firstRoom, historyEntry("saved message"));
+    const storage = window.localStorage;
+    const full = vi.spyOn(storage, "setItem").mockImplementation(() => {
+      throw new DOMException("Quota exceeded", "QuotaExceededError");
+    });
+    writeRoomComposerDraft(firstRoom, textDraft("newer draft"));
+    const remove = vi.spyOn(storage, "removeItem").mockImplementation(() => {
+      throw new DOMException("Unavailable", "SecurityError");
+    });
+
+    clearRoomDrafts();
+    expect(readRoomComposerDraft(firstRoom)).toEqual(textDraft(""));
+    expect(readRoomComposerHistory(firstRoom)).toEqual([]);
+    full.mockRestore();
+    remove.mockRestore();
+    expect(readRoomComposerDraft(firstRoom)).toEqual(textDraft(""));
+    expect(readRoomComposerHistory(firstRoom)).toEqual([]);
+    expect(storage.length).toBe(0);
+  });
+
+  it.each(["blocked", "missing"])(
+    "keeps drafts and notifies clears when storage is %s",
+    (mode) => {
+      const storage = window.localStorage;
+      writeRoomComposerDraft(firstRoom, textDraft("stored before restriction"));
+      defineGlobalProperty(
+        window,
+        "localStorage",
+        mode === "blocked"
+          ? {
+              configurable: true,
+              get() {
+                throw new DOMException("Unavailable", "SecurityError");
+              },
+            }
+          : {
+              configurable: true,
+              value: undefined,
+            },
+      );
+      const listener = vi.fn();
+      const stop = subscribeRoomComposerDrafts(listener);
+      try {
+        writeRoomComposerDraft(firstRoom, textDraft("available in this tab"));
+        expect(readRoomComposerDraft(firstRoom).body).toBe(
+          "available in this tab",
+        );
+        clearRoomDrafts();
+        expect(readRoomComposerDraft(firstRoom)).toEqual(textDraft(""));
+        expect(listener).toHaveBeenCalledTimes(2);
+        defineGlobalProperty(window, "localStorage", {
+          configurable: true,
+          value: storage,
+        });
+        expect(readRoomComposerDraft(firstRoom)).toEqual(textDraft(""));
+      } finally {
+        stop();
+      }
+    },
+  );
 
   it("isolates drafts by Account, Tenant, Room, and optional Thread", () => {
     writeRoomComposerDraft(firstRoom, textDraft("first Room"));
