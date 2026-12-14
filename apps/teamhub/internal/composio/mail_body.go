@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 const pollMailBodyRunes = 8000
@@ -30,13 +32,27 @@ func pollMailBody(body string, truncated bool) string {
 }
 
 func pollTextBody(body string, truncated bool) string {
-	body = strings.Map(func(r rune) rune {
+	var cleaned strings.Builder
+	for index, r := range body {
 		switch r {
-		case '\u200b', '\u200c', '\u200d', '\u2060', '\ufeff', '\u00ad':
-			return -1
+		case '\u200b', '\u2060', '\ufeff', '\u00ad':
+			continue
+		case '\u200c', '\u200d':
+			// Joiners inside words and emoji carry meaning; isolated joiners
+			// are commonly invisible mail-preview padding.
+			end := index + utf8.RuneLen(r)
+			if index == 0 || end == len(body) {
+				continue
+			}
+			before, _ := utf8.DecodeLastRuneInString(body[:index])
+			after, _ := utf8.DecodeRuneInString(body[end:])
+			if !unicode.IsGraphic(before) || unicode.IsSpace(before) || !unicode.IsGraphic(after) || unicode.IsSpace(after) {
+				continue
+			}
 		}
-		return r
-	}, body)
+		cleaned.WriteRune(r)
+	}
+	body = cleaned.String()
 	var lines []string
 	for _, line := range strings.Split(body, "\n") {
 		if line = strings.Join(strings.Fields(line), " "); line != "" {
