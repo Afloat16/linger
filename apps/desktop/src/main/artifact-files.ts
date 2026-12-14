@@ -584,8 +584,9 @@ export class ArtifactFiles implements ArtifactFilesHost {
     try {
       for (let attempt = 0; attempt <= MAX_ACCEPTED_RETRIES; attempt += 1) {
         const response = await this.#fetchFile(url, controller.signal);
-        if (response.status === 202 && attempt < MAX_ACCEPTED_RETRIES) {
+        if (response.status === 202) {
           await response.body?.cancel();
+          if (attempt === MAX_ACCEPTED_RETRIES) break;
           await sleep(retryDelayMs(response, attempt), controller.signal);
           continue;
         }
