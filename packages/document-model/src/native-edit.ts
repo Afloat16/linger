@@ -216,17 +216,17 @@ function nativeImageEdit(
   if (edit.command === "image_replace" && current.type !== "image")
     return { status: "conflicted", reason: "invalid_structure" };
   const previous =
-    edit.command === "image_replace"
-      ? (current.props as { caption?: string; previewWidth?: number })
+    edit.command === "image_replace" && current.type === "image"
+      ? (current.props ?? {})
       : {};
   const caption = edit.caption ?? previous.caption;
   const image: RoomDocumentSemanticBlock = {
     id: `block_${sha256Hex(new TextEncoder().encode(`${mutationId}:image`)).slice(0, 48)}`,
     type: "image",
     props: {
+      ...previous,
       url: createRoomDocumentAssetReference(edit.asset_id!),
-      ...(caption ? { caption } : {}),
-      ...(previous.previewWidth ? { previewWidth: previous.previewWidth } : {}),
+      ...(caption !== undefined ? { caption } : {}),
     },
   };
   return edit.command === "image_replace"

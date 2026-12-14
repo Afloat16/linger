@@ -273,7 +273,7 @@ describe("Native document edit actions", () => {
     ).toThrow();
   });
 
-  it("replaces an image with a newly pinned Asset and keeps its display width", () => {
+  it("replaces an image with a newly pinned Asset and keeps its presentation", () => {
     const withImage = imageState();
     const result = editWithAssets(
       { command: "image_replace", block_id: "picture", asset_id: "asset_new" },
@@ -294,6 +294,10 @@ describe("Native document edit actions", () => {
       { id: "third" },
     ]);
     expect(result.completeReferences.documentAssetIds).toEqual(["asset_new"]);
+    expect(readRoomDocumentBlocks(result.stateBytes)[1]?.props).toEqual({
+      ...readRoomDocumentBlocks(withImage)[1]?.props,
+      url: "document-asset:asset_new",
+    });
     expect(() =>
       editWithAssets(
         {
@@ -306,6 +310,29 @@ describe("Native document edit actions", () => {
       ),
     ).toThrow();
   });
+
+  it.each(["Updated card", ""])(
+    "replaces an image caption with %j while keeping its presentation",
+    (caption) => {
+      const source = imageState();
+      const result = editWithAssets(
+        {
+          command: "image_replace",
+          block_id: "picture",
+          asset_id: "asset_new",
+          caption,
+        },
+        ["asset_old", "asset_new"],
+        source,
+      );
+      if (result.status !== "applied") throw new Error("conflict");
+      expect(readRoomDocumentBlocks(result.stateBytes)[1]?.props).toEqual({
+        ...readRoomDocumentBlocks(source)[1]?.props,
+        url: "document-asset:asset_new",
+        caption,
+      });
+    },
+  );
 
   it("inserts an image after a block and refuses a non-image replace target", () => {
     const inserted = editWithAssets(
@@ -447,6 +474,10 @@ function imageState() {
           url: "document-asset:asset_old",
           caption: "Card",
           previewWidth: 320,
+          name: "Release card",
+          textAlignment: "right",
+          backgroundColor: "blue",
+          showPreview: false,
         },
       },
       { id: "third", type: "paragraph", content: "Last" },
