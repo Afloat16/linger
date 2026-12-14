@@ -206,6 +206,8 @@ func eventStreamData(body io.Reader) iter.Seq[json.RawMessage] {
 	return func(yield func(json.RawMessage) bool) {
 		scanner := bufio.NewScanner(body)
 		scanner.Buffer(make([]byte, 64<<10), maxResponseBody)
+		scanner.Split(eventStreamLines())
+		firstLine := true
 		var data []string
 		flush := func() bool {
 			if len(data) == 0 {
@@ -217,6 +219,10 @@ func eventStreamData(body io.Reader) iter.Seq[json.RawMessage] {
 		}
 		for scanner.Scan() {
 			line := scanner.Text()
+			if firstLine {
+				line = strings.TrimPrefix(line, "\ufeff")
+				firstLine = false
+			}
 			if line == "" {
 				if !flush() {
 					return
@@ -228,5 +234,29 @@ func eventStreamData(body io.Reader) iter.Seq[json.RawMessage] {
 			}
 		}
 		flush()
+	}
+}
+
+// Event streams allow CR, LF, or CRLF. Consume a CR immediately so a complete
+// reply does not wait for another read; skip its optional LF on the next call.
+func eventStreamLines() bufio.SplitFunc {
+	skipLF := false
+	return func(data []byte, atEOF bool) (int, []byte, error) {
+		advance := 0
+		if skipLF && len(data) > 0 {
+			skipLF = false
+			if data[0] == '\n' {
+				data = data[1:]
+				advance = 1
+			}
+		}
+		if index := bytes.IndexAny(data, "\r\n"); index >= 0 {
+			skipLF = data[index] == '\r'
+			return advance + index + 1, data[:index], nil
+		}
+		if atEOF && len(data) > 0 {
+			return advance + len(data), data, nil
+		}
+		return advance, nil, nil
 	}
 }
