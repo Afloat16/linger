@@ -183,21 +183,24 @@ export class ChangelogClient implements ChangelogReader {
     feedUrl: string;
     channel: UpdateChannel;
   }): Promise<DesktopChangelogFeed | null> {
-    const remote = await this.#fetchRemote(params.feedUrl, params.channel);
-    if (
-      remote &&
-      (!this.#bundled || compareFeedFreshness(remote, this.#bundled) >= 0)
-    ) {
-      await this.#writeCache(remote);
-      return remote;
-    }
     const cached = await this.#readCache();
-    return pickFresherFeed(pickFresherFeed(cached, remote), this.#bundled);
+    const offline = pickFresherFeed(cached, this.#bundled);
+    const remote = await this.#fetchRemote(
+      params.feedUrl,
+      params.channel,
+      offline,
+    );
+    const selected = pickFresherFeed(remote, offline);
+    if (remote && selected === remote) {
+      await this.#writeCache(remote);
+    }
+    return selected;
   }
 
   async #fetchRemote(
     feedUrl: string,
     channel: UpdateChannel,
+    offline: DesktopChangelogFeed | null,
   ): Promise<DesktopChangelogFeed | null> {
     let urls: readonly URL[];
     try {
@@ -248,7 +251,7 @@ export class ChangelogClient implements ChangelogReader {
           continue;
         }
         bestRemote = pickFresherFeed(bestRemote, feed);
-        if (!this.#bundled || compareFeedFreshness(feed, this.#bundled) >= 0) {
+        if (!offline || compareFeedFreshness(feed, offline) >= 0) {
           return bestRemote;
         }
       } catch (error) {
