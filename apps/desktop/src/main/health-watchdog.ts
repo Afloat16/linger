@@ -94,16 +94,33 @@ export class HealthWatchdogModule implements Module {
           elapsedMs: Date.now() - startedAt,
         };
       }
-      const results = await Promise.all(
-        probes.map(async (probe) => {
-          try {
-            return { name: probe.name, ok: await probe.check() };
-          } catch {
-            return { name: probe.name, ok: false };
+      const results = probes.map((probe) => ({ name: probe.name, ok: false }));
+      const outcome = await new Promise<"checked" | "timeout" | "aborted">(
+        (resolve) => {
+          const onAbort = () => finish("aborted");
+          const timer = setTimeout(
+            () => finish("timeout"),
+            Math.max(0, timeoutMs - (Date.now() - startedAt)),
+          );
+          function finish(value: "checked" | "timeout" | "aborted"): void {
+            clearTimeout(timer);
+            signal?.removeEventListener("abort", onAbort);
+            resolve(value);
           }
-        }),
+          signal?.addEventListener("abort", onAbort, { once: true });
+          void Promise.all(
+            probes.map(async (probe, index) => {
+              try {
+                results[index]!.ok = await probe.check();
+              } catch {
+                results[index]!.ok = false;
+              }
+            }),
+          ).then(() => finish("checked"));
+        },
       );
-      if (signal?.aborted) {
+      lastFailed = results.filter((r) => !r.ok).map((r) => r.name);
+      if (outcome === "aborted" || signal?.aborted) {
         return {
           ok: false,
           aborted: true,
@@ -111,7 +128,7 @@ export class HealthWatchdogModule implements Module {
           elapsedMs: Date.now() - startedAt,
         };
       }
-      lastFailed = results.filter((r) => !r.ok).map((r) => r.name);
+      if (outcome === "timeout" || Date.now() - startedAt > timeoutMs) break;
       if (lastFailed.length === 0) {
         return {
           ok: true,
