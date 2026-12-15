@@ -137,10 +137,19 @@ function extractPlainText(
 }
 
 function tableCells(line: string) {
-  return line
-    .trim()
-    .replace(/^\||(?<!\\)\|$/g, "")
-    .split(/(?<!\\)\|/);
+  const text = line.trim();
+  const cells: string[] = [];
+  let start = text.startsWith("|") ? 1 : 0;
+  for (let index = start; index < text.length; index++) {
+    if (text[index] === "\\") {
+      index++;
+    } else if (text[index] === "|") {
+      cells.push(text.slice(start, index));
+      start = index + 1;
+    }
+  }
+  if (start < text.length) cells.push(text.slice(start));
+  return cells;
 }
 
 function tableRow(line: string, options: ExtractPlainTextOptions) {

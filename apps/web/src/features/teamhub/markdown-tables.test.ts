@@ -13,3 +13,9 @@ it("require matching header and delimiter widths in previews", () => {
   expect(markdownPlainText(input)).toBe("one | two | three\n---|---");
   expect(stripMarkdownForTts(input)).toBe("one | two | three");
 });
+
+it("split table cells after paired backslashes", () => {
+  const input = "a|b\n-|-\nC:\\\\|ok";
+  expect(markdownPlainText(input)).toBe("a · b\nC:\\ · ok");
+  expect(stripMarkdownForTts(input)).toBe("a, b. C:\\, ok.");
+});
