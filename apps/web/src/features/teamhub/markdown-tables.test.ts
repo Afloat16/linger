@@ -19,3 +19,9 @@ it("split table cells after paired backslashes", () => {
   expect(markdownPlainText(input)).toBe("a · b\nC:\\ · ok");
   expect(stripMarkdownForTts(input)).toBe("a, b. C:\\, ok.");
 });
+
+it("omit excess body cells outside the declared table width", () => {
+  const input = "a|b\n-|-\n1|2|3";
+  expect(markdownPlainText(input)).toBe("a · b\n1 · 2");
+  expect(stripMarkdownForTts(input)).toBe("a, b. 1, 2.");
+});

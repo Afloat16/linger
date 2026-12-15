@@ -81,6 +81,7 @@ function extractPlainText(
   const lines: string[] = [];
   let fence = "";
   let table = false;
+  let width = 0;
   for (let index = 0; index < source.length; index++) {
     const line = source[index]!;
     const marker = fenceMarker.exec(line)?.[1];
@@ -102,13 +103,14 @@ function extractPlainText(
       tableCells(line).length === tableCells(source[index + 1]!).length
     ) {
       table = true;
+      width = tableCells(line).length;
       index++;
-      lines.push(tableRow(line, options));
+      lines.push(tableRow(line, options, width));
       continue;
     }
     if (table && line.includes("|")) {
       if (!tableDelimiter.test(line)) {
-        lines.push(tableRow(line, options));
+        lines.push(tableRow(line, options, width));
       }
       continue;
     }
@@ -152,8 +154,13 @@ function tableCells(line: string) {
   return cells;
 }
 
-function tableRow(line: string, options: ExtractPlainTextOptions) {
+function tableRow(
+  line: string,
+  options: ExtractPlainTextOptions,
+  width: number,
+) {
   const joined = tableCells(line)
+    .slice(0, width)
     .map((cell) => inlinePlainText(cell.trim(), options.transformInline))
     .filter(Boolean)
     .join(options.tableSeparator);
