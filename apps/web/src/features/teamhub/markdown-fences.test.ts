@@ -13,3 +13,9 @@ it("keep tab-indented samples from opening message fences", () => {
   expect(markdownPlainText(input)).toBe("~~~\nAfter");
   expect(stripMarkdownForTts(input)).toBe("~~~ After");
 });
+
+it("require a standalone closing fence before resuming speech", () => {
+  const input = "~~~\n~~~js\ncode\n~~~  \nEnd";
+  expect(markdownPlainText(input)).toBe("~~~js\ncode\nEnd");
+  expect(stripMarkdownForTts(input)).toBe("End");
+});

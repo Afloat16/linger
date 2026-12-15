@@ -83,9 +83,14 @@ function extractPlainText(
   let table = false;
   for (let index = 0; index < source.length; index++) {
     const line = source[index]!;
-    const marker = fenceMarker.exec(line)?.[1];
+    const match = fenceMarker.exec(line);
+    const marker = match?.[1];
     if (fence) {
-      if (marker?.startsWith(fence[0]!) && marker.length >= fence.length)
+      if (
+        marker?.startsWith(fence[0]!) &&
+        marker.length >= fence.length &&
+        /^[ \t]*$/.test(line.slice(match![0].length))
+      )
         fence = "";
       else if (options.keepCodeFences) lines.push(line);
       continue;
