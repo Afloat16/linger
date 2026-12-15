@@ -7,3 +7,9 @@ it("match complete backtick runs in message previews", () => {
   expect(markdownPlainText(input)).toBe("a b```c d");
   expect(stripMarkdownForTts(input)).toBe("a b```c d");
 });
+
+it("trim one padding space around nonblank code spans", () => {
+  const input = "a ` x ` and `   ` b";
+  expect(markdownPlainText(input)).toBe("a x and     b");
+  expect(stripMarkdownForTts(input)).toBe("a x and b");
+});

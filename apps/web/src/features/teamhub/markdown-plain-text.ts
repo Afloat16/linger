@@ -192,7 +192,12 @@ function splitCode(text: string): string[] {
     const close = runs[end];
     if (!close) continue;
     parts.push(text.slice(start, open.index));
-    parts.push(text.slice(open.index + open[0].length, close.index));
+    const code = text.slice(open.index + open[0].length, close.index);
+    parts.push(
+      code.startsWith(" ") && code.endsWith(" ") && /[^ ]/.test(code)
+        ? code.slice(1, -1)
+        : code,
+    );
     start = close.index + close[0].length;
     index = end;
   }
