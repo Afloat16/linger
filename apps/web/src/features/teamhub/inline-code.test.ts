@@ -13,3 +13,9 @@ it("trim one padding space around nonblank code spans", () => {
   expect(markdownPlainText(input)).toBe("a x and     b");
   expect(stripMarkdownForTts(input)).toBe("a x and b");
 });
+
+it("keep escaped delimiters from consuming a later code span", () => {
+  const input = "Use \\` here and `**x**`";
+  expect(markdownPlainText(input)).toBe("Use ` here and **x**");
+  expect(stripMarkdownForTts(input)).toBe("Use ` here and **x**");
+});

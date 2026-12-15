@@ -185,6 +185,9 @@ function splitCode(text: string): string[] {
   let start = 0;
   for (let index = 0; index < runs.length; index++) {
     const open = runs[index]!;
+    let back = open.index;
+    while (back > start && text[back - 1] === "\\") back--;
+    if ((open.index - back) % 2) continue;
     let end = index + 1;
     while (end < runs.length && runs[end]![0].length !== open[0].length) {
       end++;
