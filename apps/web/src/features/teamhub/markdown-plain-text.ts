@@ -77,7 +77,7 @@ function extractPlainText(
   const cleaned = (
     options.preprocess ? options.preprocess(markdown) : markdown
   ).replace(citationMarker, "");
-  const source = cleaned.split(/\r?\n/);
+  const source = cleaned.split(/\r\n?|\n/);
   const lines: string[] = [];
   let fence = "";
   let table = false;

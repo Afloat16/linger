@@ -1,0 +1,9 @@
+import { expect, it } from "vitest";
+
+import { markdownPlainText, stripMarkdownForTts } from "./markdown-plain-text";
+
+it("recognize code fence boundaries in carriage-return messages", () => {
+  const input = "Intro\r~~~js\rskip\r~~~\rEnd";
+  expect(markdownPlainText(input)).toBe("Intro\nskip\nEnd");
+  expect(stripMarkdownForTts(input)).toBe("Intro End");
+});
