@@ -17,3 +17,11 @@ it("retain surrounding quotation marks in spoken links", () => {
   );
   expect(stripMarkdownForTts(input)).toBe("\u201cexample.org\u201d next");
 });
+
+it("consume balanced parentheses inside spoken link paths", () => {
+  const input = "(https://example.org/wiki/Book_(novel)/more).";
+  expect(markdownPlainText(input)).toBe(
+    "(https://example.org/wiki/Book_(novel)/more).",
+  );
+  expect(stripMarkdownForTts(input)).toBe("(example.org).");
+});
