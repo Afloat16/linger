@@ -19,3 +19,9 @@ it("keep escaped delimiters from consuming a later code span", () => {
   expect(markdownPlainText(input)).toBe("Use ` here and **x**");
   expect(stripMarkdownForTts(input)).toBe("Use ` here and **x**");
 });
+
+it("index matching delimiter runs once for long inline messages", () => {
+  const input = "ab ```` c ``de`` f `g`";
+  expect(markdownPlainText(input)).toBe("ab ```` c de f g");
+  expect(stripMarkdownForTts(input)).toBe("ab ```` c de f g");
+});

@@ -181,19 +181,25 @@ function inlinePlainText(
 // Even entries are prose. Odd entries are literal code between equal runs.
 function splitCode(text: string): string[] {
   const parts: string[] = [];
+  if (!text.includes("`")) return [text];
   const runs = Array.from(text.matchAll(/`+/g));
+  const next = new Map<number, number>();
+  const closing = new Map<number, number>();
+  for (let i = runs.length - 1; i >= 0; i--) {
+    const width = runs[i]![0].length;
+    const match = next.get(width);
+    if (match !== undefined) closing.set(i, match);
+    next.set(width, i);
+  }
   let start = 0;
   for (let index = 0; index < runs.length; index++) {
     const open = runs[index]!;
     let back = open.index;
     while (back > start && text[back - 1] === "\\") back--;
     if ((open.index - back) % 2) continue;
-    let end = index + 1;
-    while (end < runs.length && runs[end]![0].length !== open[0].length) {
-      end++;
-    }
-    const close = runs[end];
-    if (!close) continue;
+    const end = closing.get(index);
+    if (end === undefined) continue;
+    const close = runs[end]!;
     parts.push(text.slice(start, open.index));
     const code = text.slice(open.index + open[0].length, close.index);
     parts.push(
