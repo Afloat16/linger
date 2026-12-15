@@ -63,7 +63,7 @@ function sanitizeSpeechInline(text: string): string {
 }
 
 function collapseBareUrl(raw: string): string {
-  const trailing = /[.,!?;:'")}]+$/.exec(raw)?.[0] ?? "";
+  const trailing = /[.,!?;:'")}*~]+$/.exec(raw)?.[0] ?? "";
   const candidate = trailing ? raw.slice(0, -trailing.length) : raw;
   try {
     const host = new URL(candidate).hostname.replace(/^www\./i, "");

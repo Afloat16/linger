@@ -31,3 +31,9 @@ it("keep bracketed IPv6 hosts intact in spoken URLs", () => {
   expect(markdownPlainText(input)).toBe("Go https://[2001:db8::1]/a");
   expect(stripMarkdownForTts(input)).toBe("Go [2001:db8::1]");
 });
+
+it("leave closing emphasis outside spoken URL replacements", () => {
+  const input = "See **https://example.org/page** today";
+  expect(markdownPlainText(input)).toBe("See https://example.org/page today");
+  expect(stripMarkdownForTts(input)).toBe("See example.org today");
+});
