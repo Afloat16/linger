@@ -150,12 +150,9 @@ function inlinePlainText(
   text: string,
   transformInline?: (segment: string) => string,
 ) {
-  // Parts cycle through prose, a code span's backticks and its literal content.
-  return text
-    .split(/(`+)(.+?)\1/)
+  return splitCode(text)
     .map((part, index) => {
-      if (index % 3 === 1) return "";
-      if (index % 3 === 2) return part;
+      if (index % 2) return part;
       const escaped: string[] = [];
       let next = part
         .replace(
@@ -179,4 +176,26 @@ function inlinePlainText(
         .replace(/\uE000(\d+)\uE001/g, (_, at: string) => escaped[Number(at)]!);
     })
     .join("");
+}
+
+// Even entries are prose. Odd entries are literal code between equal runs.
+function splitCode(text: string): string[] {
+  const parts: string[] = [];
+  const runs = Array.from(text.matchAll(/`+/g));
+  let start = 0;
+  for (let index = 0; index < runs.length; index++) {
+    const open = runs[index]!;
+    let end = index + 1;
+    while (end < runs.length && runs[end]![0].length !== open[0].length) {
+      end++;
+    }
+    const close = runs[end];
+    if (!close) continue;
+    parts.push(text.slice(start, open.index));
+    parts.push(text.slice(open.index + open[0].length, close.index));
+    start = close.index + close[0].length;
+    index = end;
+  }
+  parts.push(text.slice(start));
+  return parts;
 }
