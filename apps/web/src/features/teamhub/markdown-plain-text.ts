@@ -1,4 +1,4 @@
-const fenceMarker = /^\s{0,3}(`{3,}|~{3,})/;
+const fenceMarker = /^ {0,3}(`{3,}|~{3,})/;
 const tableDelimiter = /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/;
 const thematicBreak = /^\s{0,3}([-*_=])(?:\s*\1){2,}\s*$/;
 // Web-search citation markers an Agent leaves in its text; the timeline shows

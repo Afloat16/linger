@@ -7,3 +7,9 @@ it("recognize code fence boundaries in carriage-return messages", () => {
   expect(markdownPlainText(input)).toBe("Intro\nskip\nEnd");
   expect(stripMarkdownForTts(input)).toBe("Intro End");
 });
+
+it("keep tab-indented samples from opening message fences", () => {
+  const input = "\t~~~\nAfter";
+  expect(markdownPlainText(input)).toBe("~~~\nAfter");
+  expect(stripMarkdownForTts(input)).toBe("~~~ After");
+});
