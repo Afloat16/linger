@@ -95,7 +95,10 @@ function extractPlainText(
       else if (options.keepCodeFences) lines.push(line);
       continue;
     }
-    if (marker) {
+    if (
+      marker &&
+      !(marker.startsWith("`") && line.slice(match[0].length).includes("`"))
+    ) {
       fence = marker;
       continue;
     }

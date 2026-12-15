@@ -19,3 +19,9 @@ it("require a standalone closing fence before resuming speech", () => {
   expect(markdownPlainText(input)).toBe("~~~js\ncode\nEnd");
   expect(stripMarkdownForTts(input)).toBe("End");
 });
+
+it("keep backticks in invalid fence info from hiding later prose", () => {
+  const input = "```ts```\nVisible";
+  expect(markdownPlainText(input)).toBe("ts\nVisible");
+  expect(stripMarkdownForTts(input)).toBe("ts Visible");
+});
