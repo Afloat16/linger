@@ -56,7 +56,10 @@ function stripHtmlComments(text: string): string {
 function sanitizeSpeechInline(text: string): string {
   return text
     .replace(/<\/?[a-zA-Z][a-zA-Z0-9-]*(?:\s+[^<>]*)?\/?>/g, " ")
-    .replace(/https?:\/\/[^\s<>)\]]+/gi, collapseBareUrl);
+    .replace(
+      /https?:\/\/[^\s<>)\]\u3002\uff0c\u3001\uff01\uff1f\uff1b\uff1a]+/gi,
+      collapseBareUrl,
+    );
 }
 
 function collapseBareUrl(raw: string): string {
