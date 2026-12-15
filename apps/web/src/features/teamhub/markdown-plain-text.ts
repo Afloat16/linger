@@ -185,10 +185,13 @@ function splitCode(text: string): string[] {
   const runs = Array.from(text.matchAll(/`+/g));
   const next = new Map<number, number>();
   const closing = new Map<number, number>();
+  const afterEscape = new Map<number, number>();
   for (let i = runs.length - 1; i >= 0; i--) {
     const width = runs[i]![0].length;
     const match = next.get(width);
     if (match !== undefined) closing.set(i, match);
+    const shorter = next.get(width - 1);
+    if (shorter !== undefined) afterEscape.set(i, shorter);
     next.set(width, i);
   }
   let start = 0;
@@ -196,11 +199,13 @@ function splitCode(text: string): string[] {
     const open = runs[index]!;
     let back = open.index;
     while (back > start && text[back - 1] === "\\") back--;
-    if ((open.index - back) % 2) continue;
-    const end = closing.get(index);
+    const escaped = (open.index - back) % 2;
+    const width = open[0].length - escaped;
+    if (!width) continue;
+    const end = (escaped ? afterEscape : closing).get(index);
     if (end === undefined) continue;
     const close = runs[end]!;
-    parts.push(text.slice(start, open.index));
+    parts.push(text.slice(start, open.index + escaped));
     const code = text.slice(open.index + open[0].length, close.index);
     parts.push(
       code.startsWith(" ") && code.endsWith(" ") && /[^ ]/.test(code)

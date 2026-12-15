@@ -25,3 +25,9 @@ it("index matching delimiter runs once for long inline messages", () => {
   expect(markdownPlainText(input)).toBe("ab ```` c de f g");
   expect(stripMarkdownForTts(input)).toBe("ab ```` c de f g");
 });
+
+it("allow a code opener after a literal escaped backtick", () => {
+  const input = "Use \\``**x**`";
+  expect(markdownPlainText(input)).toBe("Use `**x**");
+  expect(stripMarkdownForTts(input)).toBe("Use `**x**");
+});
