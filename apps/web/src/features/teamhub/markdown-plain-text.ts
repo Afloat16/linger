@@ -98,7 +98,8 @@ function extractPlainText(
       !table &&
       line.includes("|") &&
       source[index + 1]?.includes("|") &&
-      tableDelimiter.test(source[index + 1] ?? "")
+      tableDelimiter.test(source[index + 1] ?? "") &&
+      tableCells(line).length === tableCells(source[index + 1]!).length
     ) {
       table = true;
       index++;
@@ -135,11 +136,15 @@ function extractPlainText(
   return lines;
 }
 
-function tableRow(line: string, options: ExtractPlainTextOptions) {
-  const joined = line
+function tableCells(line: string) {
+  return line
     .trim()
     .replace(/^\||(?<!\\)\|$/g, "")
-    .split(/(?<!\\)\|/)
+    .split(/(?<!\\)\|/);
+}
+
+function tableRow(line: string, options: ExtractPlainTextOptions) {
+  const joined = tableCells(line)
     .map((cell) => inlinePlainText(cell.trim(), options.transformInline))
     .filter(Boolean)
     .join(options.tableSeparator);

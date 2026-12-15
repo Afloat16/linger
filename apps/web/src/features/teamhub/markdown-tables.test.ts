@@ -7,3 +7,9 @@ it("keep pipes in prose above a horizontal rule", () => {
   expect(markdownPlainText(input)).toBe("A | B\nEnd");
   expect(stripMarkdownForTts(input)).toBe("A | B End");
 });
+
+it("require matching header and delimiter widths in previews", () => {
+  const input = "one | two | three\n---|---";
+  expect(markdownPlainText(input)).toBe("one | two | three\n---|---");
+  expect(stripMarkdownForTts(input)).toBe("one | two | three");
+});
