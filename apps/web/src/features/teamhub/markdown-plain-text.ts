@@ -99,6 +99,7 @@ function extractPlainText(
       marker &&
       !(marker.startsWith("`") && line.slice(match[0].length).includes("`"))
     ) {
+      table = false;
       fence = marker;
       continue;
     }

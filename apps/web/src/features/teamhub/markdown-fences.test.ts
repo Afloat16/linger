@@ -25,3 +25,9 @@ it("keep backticks in invalid fence info from hiding later prose", () => {
   expect(markdownPlainText(input)).toBe("ts\nVisible");
   expect(stripMarkdownForTts(input)).toBe("ts Visible");
 });
+
+it("end table mode when a fenced block interrupts a table", () => {
+  const input = "a|b\n-| -\n1|2\n~~~\nx\n~~~\na | b";
+  expect(markdownPlainText(input)).toBe("a · b\n1 · 2\nx\na | b");
+  expect(stripMarkdownForTts(input)).toBe("a, b. 1, 2. a | b");
+});
