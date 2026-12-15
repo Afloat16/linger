@@ -97,6 +97,7 @@ function extractPlainText(
     if (
       !table &&
       line.includes("|") &&
+      source[index + 1]?.includes("|") &&
       tableDelimiter.test(source[index + 1] ?? "")
     ) {
       table = true;
