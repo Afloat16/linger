@@ -109,9 +109,7 @@ function extractPlainText(
       continue;
     }
     if (table && line.includes("|")) {
-      if (!tableDelimiter.test(line)) {
-        lines.push(tableRow(line, options, width));
-      }
+      lines.push(tableRow(line, options, width));
       continue;
     }
     table = false;

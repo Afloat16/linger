@@ -25,3 +25,9 @@ it("omit excess body cells outside the declared table width", () => {
   expect(markdownPlainText(input)).toBe("a · b\n1 · 2");
   expect(stripMarkdownForTts(input)).toBe("a, b. 1, 2.");
 });
+
+it("preserve dash-valued cells in table bodies", () => {
+  const input = "a|b\n-|-\n-|-";
+  expect(markdownPlainText(input)).toBe("a · b\n- · -");
+  expect(stripMarkdownForTts(input)).toBe("a, b. -, -.");
+});
