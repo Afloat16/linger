@@ -25,3 +25,9 @@ it("consume balanced parentheses inside spoken link paths", () => {
   );
   expect(stripMarkdownForTts(input)).toBe("(example.org).");
 });
+
+it("keep bracketed IPv6 hosts intact in spoken URLs", () => {
+  const input = "Go https://[2001:db8::1]/a";
+  expect(markdownPlainText(input)).toBe("Go https://[2001:db8::1]/a");
+  expect(stripMarkdownForTts(input)).toBe("Go [2001:db8::1]");
+});
