@@ -414,10 +414,10 @@ function searchPaths(
       visited.add(parentId);
       const parent = byId.get(parentId);
       if (!parent) break;
-      names.unshift(parent.name);
+      names.push(parent.name);
       parentId = parent.parent_id;
     }
-    pathsById.set(folder.id, names.join(" / "));
+    pathsById.set(folder.id, names.reverse().join(" / "));
   }
   return pathsById;
 }

@@ -26,8 +26,21 @@ it("disables submission if the selected destination becomes unavailable", () => 
 
 it("matches nested folders by parent path even when collapsed", () => {
   render(<MoveFolderPickerDialog {...props} />);
-  fireEvent.change(screen.getByRole("textbox", { name: "Search folders" }), {
+  fireEvent.change(screen.getByRole("searchbox", { name: "Search folders" }), {
     target: { value: "ALPHA / be" },
   });
   expect(screen.getByText("Alpha / Beta")).toBeInTheDocument();
+});
+
+it("orders breadcrumbs from the root for out-of-order folders", () => {
+  render(
+    <MoveFolderPickerDialog
+      {...props}
+      folders={[{ id: "c", name: "Leaf", parent_id: "b" }, ...props.folders]}
+    />,
+  );
+  fireEvent.change(screen.getByRole("searchbox", { name: "Search folders" }), {
+    target: { value: "leaf" },
+  });
+  expect(screen.getByText("Alpha / Beta / Leaf")).toBeInTheDocument();
 });
