@@ -31,15 +31,15 @@ export function groupByParent<T>(
   return children;
 }
 
-function documentOrder(items: readonly TeamHubDocumentPlacementNode[]) {
+function* documentOrder(items: readonly TeamHubDocumentPlacementNode[]) {
   const children = groupByParent(items, (item) => item.parent_id);
-  const order: string[] = [];
+
   const pending = (children.get(undefined) ?? [])
     .sort(compareTreeItems)
     .reverse();
   while (pending.length) {
     const item = pending.pop()!;
-    if (item.node_kind === "document") order.push(item.document_id);
+    if (item.node_kind === "document") yield item.document_id;
     else {
       const siblings = children.get(item.id);
       if (!siblings) continue;
@@ -47,7 +47,6 @@ function documentOrder(items: readonly TeamHubDocumentPlacementNode[]) {
       for (let i = siblings.length - 1; i >= 0; i--) pending.push(siblings[i]!);
     }
   }
-  return order;
 }
 
 /**
@@ -58,8 +57,12 @@ export function documentAfterRemoval(
   items: readonly TeamHubDocumentPlacementNode[],
   documentId: string,
 ): string | undefined {
-  const order = documentOrder(items);
-  const index = order.indexOf(documentId);
-  if (index < 0) return undefined;
-  return order[index + 1] ?? order[index - 1];
+  let previous: string | undefined;
+  let found = false;
+  for (const id of documentOrder(items)) {
+    if (found) return id;
+    if (id === documentId) found = true;
+    else previous = id;
+  }
+  return found ? previous : undefined;
 }

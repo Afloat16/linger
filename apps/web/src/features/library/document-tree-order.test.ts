@@ -84,3 +84,21 @@ it("walks deeply nested placements without using the call stack", () => {
   items.push(file("deep", "2026-01-01", "11999"), file("root", "2026-01-02"));
   expect(documentAfterRemoval(items, "deep")).toBe("root");
 });
+
+it("does not sort an unrelated subtree after finding a successor", () => {
+  const later = folder("later", "2026-01-01");
+  const rows = [
+    folder("first", "2026-01-02"),
+    later,
+    file("x", "2026-01-01", "first"),
+    file("y", "2026-01-02", "first"),
+    file("z", "2026-01-01", "later"),
+    file("w", "2026-01-02", "later"),
+  ];
+  Object.defineProperty(rows[4], "created_at", {
+    get() {
+      throw Error("unrelated subtree");
+    },
+  });
+  expect(documentAfterRemoval(rows, "x")).toBe("y");
+});
