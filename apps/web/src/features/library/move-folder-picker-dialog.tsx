@@ -67,21 +67,24 @@ export function MoveFolderPickerDialog({
         : new Map<string, string>(),
     [availableFolders, model, searching],
   );
-  const searchResults: MoveFolder[] = [];
-  if (normalizedQuery) {
-    for (const folder of availableFolders) {
-      if (
-        pathsById.get(folder.id)?.toLocaleLowerCase().includes(normalizedQuery)
-      ) {
-        searchResults.push(folder);
-      }
-    }
-    searchResults.sort((left, right) =>
-      (pathsById.get(left.id) ?? left.name).localeCompare(
-        pathsById.get(right.id) ?? right.name,
-      ),
-    );
-  }
+  const searchIndex = useMemo(
+    () =>
+      searching
+        ? availableFolders.map((folder) => {
+            const path = pathsById.get(folder.id) ?? folder.name;
+            return { folder, path, folded: path.toLocaleLowerCase() };
+          })
+        : [],
+    [availableFolders, pathsById, searching],
+  );
+  const searchResults = useMemo(
+    () =>
+      searchIndex
+        .filter((row) => row.folded.includes(normalizedQuery))
+        .sort((a, b) => a.path.localeCompare(b.path))
+        .map((row) => row.folder),
+    [normalizedQuery, searchIndex],
+  );
 
   function toggle(folderId: string) {
     setExpanded((current) => {
