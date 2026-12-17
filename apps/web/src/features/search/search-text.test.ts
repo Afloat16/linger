@@ -70,3 +70,8 @@ it("does not leave a partial family emoji at the preview limit", () => {
   const prefix = "a".repeat(299);
   expect(searchPrefix(prefix + "👩‍👧", 300)).toBe(prefix);
 });
+
+it("keeps the room highlight parameter URI encodable", () => {
+  const prefix = "a".repeat(199);
+  expect(encodeURIComponent(searchPrefix(prefix + "😀", 200))).toBe(prefix);
+});
