@@ -2,7 +2,12 @@ import { describe, expect, it } from "vitest";
 
 import { formatLocale, translate } from "@/i18n/language";
 
-import { relativeTimeLabel, snippetAround, searchSpans } from "./search-text";
+import {
+  relativeTimeLabel,
+  snippetAround,
+  searchSpans,
+  searchPrefix,
+} from "./search-text";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -59,4 +64,9 @@ it("keeps the snippet centered after expanding case conversions", () => {
 it("keeps emoji and combining marks whole on both snippet edges", () => {
   expect(snippetAround("a😀Xe\u0301b", "x", 1)).toBe("…😀Xe\u0301…");
   expect(snippetAround("a😀b", "missing", 1)).toBe("a");
+});
+
+it("does not leave a partial family emoji at the preview limit", () => {
+  const prefix = "a".repeat(299);
+  expect(searchPrefix(prefix + "👩‍👧", 300)).toBe(prefix);
 });
