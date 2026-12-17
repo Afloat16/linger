@@ -42,6 +42,7 @@ import type { Translate } from "@/i18n/language";
 import { useT } from "@/i18n/use-translation";
 
 import { DocumentDeleteDialog } from "./document-delete-dialog";
+import { groupByParent } from "./document-tree-order";
 import { documentFileName } from "./document-display-name";
 import { libraryMessages as m } from "./library.messages";
 import { useLibraryTreeState } from "./use-library-tree-state";
@@ -613,6 +614,10 @@ function SharedDocumentsTreeSurface({
               role="tree"
             >
               {renderSharedTreeLevel({
+                childrenByParent: groupByParent(
+                  items,
+                  (item) => item.parent_id,
+                ),
                 onTrashDocument,
                 activeDocumentId,
                 collapsed,
@@ -648,6 +653,7 @@ function SharedDocumentsTreeSurface({
 }
 
 function renderSharedTreeLevel(input: {
+  childrenByParent: Map<string | undefined, TeamHubDocumentPlacementNode[]>;
   onTrashDocument: (document: TeamHubDocumentTreeSummary) => void;
   activeDocumentId?: string;
   collapsed: ReadonlySet<string>;
@@ -691,8 +697,7 @@ function renderSharedTreeLevel(input: {
     }
     input.onMove(source, parentId);
   };
-  return input.items
-    .filter((item) => item.parent_id === input.parentId)
+  return (input.childrenByParent.get(input.parentId) ?? [])
     .sort(compareSharedTreeItems)
     .map((item) => {
       if (item.node_kind === "folder") {
