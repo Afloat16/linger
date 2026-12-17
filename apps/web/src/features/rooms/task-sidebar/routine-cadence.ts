@@ -85,7 +85,12 @@ export function cadenceFromDraft(draft: RoutineDraft): TeamHubRoutineCadence {
   const timezone = draft.timezone;
   if (draft.kind === "once") {
     const runAt = new Date(draft.runAt);
-    if (!draft.runAt || Number.isNaN(runAt.getTime()))
+    // Date silently normalizes missing spring-forward times and impossible calendar days.
+    if (
+      !draft.runAt ||
+      Number.isNaN(runAt.getTime()) ||
+      localDateTime(draft.runAt) !== draft.runAt
+    )
       throw new Error(translate(m.chooseWhen));
     return { kind: "once", timezone, run_at: runAt.toISOString() };
   }

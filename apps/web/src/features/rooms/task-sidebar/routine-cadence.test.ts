@@ -92,3 +92,13 @@ describe("minute-interval Routine cadence", () => {
     );
   });
 });
+
+it("rejects a once date that would silently roll into March", () => {
+  expect(() =>
+    cadenceFromDraft({
+      ...emptyRoutineDraft(),
+      kind: "once",
+      runAt: "2026-02-29T10:30",
+    }),
+  ).toThrow("Choose when");
+});
