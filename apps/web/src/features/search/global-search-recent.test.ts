@@ -28,3 +28,17 @@ it("trims restored entries and stops at the history cap", () => {
     "6",
   ]);
 });
+
+it("retains the newest spelling before applying the cap", () => {
+  seed(["A", "a", "b", "c", "d", "e", "f", "g", "h"]);
+  expect(readGlobalSearchStore("tenant").queries).toEqual([
+    "A",
+    "b",
+    "c",
+    "d",
+    "e",
+    "f",
+    "g",
+    "h",
+  ]);
+});

@@ -139,10 +139,14 @@ function sanitizeStore(value: unknown): GlobalSearchStore {
   const candidate = value as Partial<GlobalSearchStore>;
   if (!Array.isArray(candidate.queries)) return emptyStore();
   const queries: string[] = [];
+  const seen = new Set<string>();
   for (const value of candidate.queries) {
     if (typeof value !== "string") continue;
     const text = value.trim();
     if (!text) continue;
+    const key = text.toLocaleLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
     queries.push(text);
     if (queries.length === MAX_QUERIES) break;
   }
