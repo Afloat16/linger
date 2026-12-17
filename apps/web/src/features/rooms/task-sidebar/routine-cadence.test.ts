@@ -102,3 +102,12 @@ it("rejects a once date that would silently roll into March", () => {
     }),
   ).toThrow("Choose when");
 });
+
+it.each(["", "24:00", "13:60", "09:", "NaN:30"])(
+  "rejects a malformed recurring clock %s",
+  (time) => {
+    expect(() => cadenceFromDraft({ ...emptyRoutineDraft(), time })).toThrow(
+      "Choose a time",
+    );
+  },
+);

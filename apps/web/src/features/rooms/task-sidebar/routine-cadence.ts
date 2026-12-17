@@ -101,6 +101,8 @@ export function cadenceFromDraft(draft: RoutineDraft): TeamHubRoutineCadence {
       interval_hours: draft.intervalHours,
     };
   }
+  if (!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(draft.time))
+    throw new Error(translate(m.chooseTime));
   const [hourRaw, minuteRaw] = draft.time.split(":");
   const hour = Number(hourRaw);
   const minute = Number(minuteRaw);
