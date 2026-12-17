@@ -47,8 +47,10 @@ export function applySearchTermHighlight(root: Element, term: string) {
     }
   }
   if (ranges.length === 0) return () => {};
-  support.registry.set(HIGHLIGHT_NAME, new support.Highlight(...ranges));
+  const highlight = new support.Highlight(...ranges);
+  support.registry.set(HIGHLIGHT_NAME, highlight);
   return () => {
-    support.registry.delete(HIGHLIGHT_NAME);
+    if (support.registry.get(HIGHLIGHT_NAME) === highlight)
+      support.registry.delete(HIGHLIGHT_NAME);
   };
 }

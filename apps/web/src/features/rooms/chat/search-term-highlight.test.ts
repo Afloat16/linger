@@ -66,4 +66,17 @@ describe("applySearchTermHighlight", () => {
     applySearchTermHighlight(document.body.firstElementChild!, "kraken")();
     expect(registry.size).toBe(0);
   });
+  it("leaves a newer room highlight registered during stale cleanup", () => {
+    const registry = new Map<string, unknown>();
+    scope.CSS = { highlights: registry };
+    scope.Highlight = FakeHighlight;
+    document.body.innerHTML = "<p>first second</p>";
+    const root = document.body.firstElementChild!;
+    const cleanup = applySearchTermHighlight(root, "first");
+    const latest = applySearchTermHighlight(root, "second");
+    cleanup();
+    expect(registry.has("search-term")).toBe(true);
+    latest();
+    expect(registry.size).toBe(0);
+  });
 });
