@@ -38,6 +38,7 @@ export function applySearchTermHighlight(root: Element, term: string) {
     NodeFilter.SHOW_TEXT,
   );
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (node.parentElement?.closest("script,style,[hidden]")) continue;
     const text = node.textContent ?? "";
     for (const match of text.matchAll(pattern)) {
       const range = root.ownerDocument.createRange();

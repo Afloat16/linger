@@ -100,4 +100,16 @@ describe("applySearchTermHighlight", () => {
       512,
     );
   });
+  it("ignores hidden copies and stylesheet text", () => {
+    const registry = new Map<string, unknown>();
+    scope.CSS = { highlights: registry };
+    scope.Highlight = FakeHighlight;
+    document.body.innerHTML =
+      "<div><div hidden><em>word</em></div><style>.word{}</style>word</div>";
+    const root = document.body.firstElementChild!;
+    applySearchTermHighlight(root, "word");
+    expect((registry.get("search-term") as FakeHighlight).ranges).toHaveLength(
+      1,
+    );
+  });
 });
