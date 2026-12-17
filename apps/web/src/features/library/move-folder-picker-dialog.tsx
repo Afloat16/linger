@@ -21,11 +21,12 @@ export interface MoveFolder {
   parent_id?: string;
 }
 
+const noDisabledFolders: ReadonlySet<string> = new Set();
 const rootId = "__root__";
 
 export function MoveFolderPickerDialog({
   currentParentId,
-  disabledFolderIds = new Set<string>(),
+  disabledFolderIds = noDisabledFolders,
   folders,
   label,
   onCancel,
@@ -56,25 +57,28 @@ export function MoveFolderPickerDialog({
     () => createFolderModel(availableFolders),
     [availableFolders],
   );
-  const validTarget =
-    targetId === rootId ||
-    availableFolders.some((folder) => folder.id === targetId);
+  const validTarget = targetId === rootId || model.byId.has(targetId);
   const normalizedQuery = query.trim().toLocaleLowerCase();
+  const searching = Boolean(normalizedQuery);
+  const pathsById = useMemo(
+    () =>
+      searching
+        ? searchPaths(availableFolders, model.byId)
+        : new Map<string, string>(),
+    [availableFolders, model, searching],
+  );
   const searchResults: MoveFolder[] = [];
   if (normalizedQuery) {
     for (const folder of availableFolders) {
       if (
-        model.pathsById
-          .get(folder.id)
-          ?.toLocaleLowerCase()
-          .includes(normalizedQuery)
+        pathsById.get(folder.id)?.toLocaleLowerCase().includes(normalizedQuery)
       ) {
         searchResults.push(folder);
       }
     }
     searchResults.sort((left, right) =>
-      (model.pathsById.get(left.id) ?? left.name).localeCompare(
-        model.pathsById.get(right.id) ?? right.name,
+      (pathsById.get(left.id) ?? left.name).localeCompare(
+        pathsById.get(right.id) ?? right.name,
       ),
     );
   }
@@ -144,7 +148,7 @@ export function MoveFolderPickerDialog({
               currentTargetId={currentTargetId}
               folders={searchResults}
               onSelect={setTargetId}
-              pathsById={model.pathsById}
+              pathsById={pathsById}
               targetId={targetId}
             />
           ) : (
@@ -381,7 +385,7 @@ function expandedCurrentPath(folders: MoveFolder[], currentParentId?: string) {
 function createFolderModel(folders: MoveFolder[]) {
   const byId = new Map(folders.map((folder) => [folder.id, folder]));
   const childrenByParent = new Map<string, MoveFolder[]>();
-  const pathsById = new Map<string, string>();
+
   for (const folder of folders) {
     const parentId =
       folder.parent_id && byId.has(folder.parent_id)
@@ -394,6 +398,14 @@ function createFolderModel(folders: MoveFolder[]) {
   for (const children of childrenByParent.values()) {
     children.sort((left, right) => left.name.localeCompare(right.name));
   }
+  return { childrenByParent, byId };
+}
+
+function searchPaths(
+  folders: MoveFolder[],
+  byId: ReadonlyMap<string, MoveFolder>,
+) {
+  const pathsById = new Map<string, string>();
   for (const folder of folders) {
     const names = [folder.name];
     const visited = new Set([folder.id]);
@@ -407,5 +419,5 @@ function createFolderModel(folders: MoveFolder[]) {
     }
     pathsById.set(folder.id, names.join(" / "));
   }
-  return { childrenByParent, pathsById };
+  return pathsById;
 }

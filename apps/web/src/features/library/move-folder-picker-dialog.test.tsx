@@ -23,3 +23,11 @@ it("disables submission if the selected destination becomes unavailable", () => 
   fireEvent.click(move);
   expect(props.onMove).not.toHaveBeenCalled();
 });
+
+it("matches nested folders by parent path even when collapsed", () => {
+  render(<MoveFolderPickerDialog {...props} />);
+  fireEvent.change(screen.getByRole("textbox", { name: "Search folders" }), {
+    target: { value: "ALPHA / be" },
+  });
+  expect(screen.getByText("Alpha / Beta")).toBeInTheDocument();
+});
