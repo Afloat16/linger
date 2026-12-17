@@ -8,6 +8,9 @@ class FakeHighlight {
   constructor(...ranges: Range[]) {
     this.ranges = ranges;
   }
+  add(range: Range) {
+    this.ranges.push(range);
+  }
 }
 
 const scope = globalThis as {
@@ -78,5 +81,23 @@ describe("applySearchTermHighlight", () => {
     expect(registry.has("search-term")).toBe(true);
     latest();
     expect(registry.size).toBe(0);
+  });
+  it("adds dense hits without a variadic constructor", () => {
+    const registry = new Map<string, unknown>();
+    scope.CSS = { highlights: registry };
+    scope.Highlight = FakeHighlight;
+    document.body.innerHTML = "<p></p>";
+    const root = document.body.firstElementChild!;
+    root.textContent = "a".repeat(512);
+    scope.Highlight = class extends FakeHighlight {
+      constructor(...ranges: Range[]) {
+        super();
+        expect(ranges).toHaveLength(0);
+      }
+    };
+    applySearchTermHighlight(root, "a");
+    expect((registry.get("search-term") as FakeHighlight).ranges).toHaveLength(
+      512,
+    );
   });
 });
