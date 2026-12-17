@@ -137,13 +137,14 @@ function sanitizeStore(value: unknown): GlobalSearchStore {
     return emptyStore();
   }
   const candidate = value as Partial<GlobalSearchStore>;
-  const queries = Array.isArray(candidate.queries)
-    ? candidate.queries
-        .filter(
-          (query): query is string =>
-            typeof query === "string" && query.trim() !== "",
-        )
-        .slice(0, MAX_QUERIES)
-    : [];
+  if (!Array.isArray(candidate.queries)) return emptyStore();
+  const queries: string[] = [];
+  for (const value of candidate.queries) {
+    if (typeof value !== "string") continue;
+    const text = value.trim();
+    if (!text) continue;
+    queries.push(text);
+    if (queries.length === MAX_QUERIES) break;
+  }
   return { queries };
 }
