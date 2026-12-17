@@ -33,14 +33,21 @@ export function groupByParent<T>(
 
 function documentOrder(items: readonly TeamHubDocumentPlacementNode[]) {
   const children = groupByParent(items, (item) => item.parent_id);
-  function visit(parent?: string): string[] {
-    return (children.get(parent) ?? [])
-      .sort(compareTreeItems)
-      .flatMap((item) =>
-        item.node_kind === "folder" ? visit(item.id) : [item.document_id],
-      );
+  const order: string[] = [];
+  const pending = (children.get(undefined) ?? [])
+    .sort(compareTreeItems)
+    .reverse();
+  while (pending.length) {
+    const item = pending.pop()!;
+    if (item.node_kind === "document") order.push(item.document_id);
+    else {
+      const siblings = children.get(item.id);
+      if (!siblings) continue;
+      siblings.sort(compareTreeItems);
+      for (let i = siblings.length - 1; i >= 0; i--) pending.push(siblings[i]!);
+    }
   }
-  return visit();
+  return order;
 }
 
 /**
