@@ -2,7 +2,11 @@ import { describe, expect, it } from "vitest";
 
 import type { TeamHubDocumentPlacementNode } from "@/features/teamhub/teamhub-types";
 
-import { compareTreeItems, documentAfterRemoval } from "./document-tree-order";
+import {
+  groupByParent,
+  compareTreeItems,
+  documentAfterRemoval,
+} from "./document-tree-order";
 
 function folder(id: string, createdAt: string, parentId?: string) {
   return {
@@ -60,4 +64,15 @@ describe("documentAfterRemoval", () => {
     );
     expect(documentAfterRemoval(items, "missing")).toBe(undefined);
   });
+});
+
+it("groups placements without changing the input or sibling order", () => {
+  const items = [
+    file("a", "2026-01-01", "f"),
+    folder("f", "2026-02-01"),
+    file("b", "2026-03-01", "f"),
+  ];
+  const groups = groupByParent(items, (item) => item.parent_id);
+  expect(groups.get("f")).toEqual([items[0], items[2]]);
+  expect(groups.get(undefined)).toEqual([items[1]]);
 });

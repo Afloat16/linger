@@ -17,18 +17,30 @@ export function compareTreeItems(
   return left.node_kind === "folder" ? -sortKeyOrder : sortKeyOrder;
 }
 
-function documentOrder(
-  items: readonly TeamHubDocumentPlacementNode[],
-  parentId?: string,
-): string[] {
-  return items
-    .filter((item) => item.parent_id === parentId)
-    .sort(compareTreeItems)
-    .flatMap((item) =>
-      item.node_kind === "folder"
-        ? documentOrder(items, item.id)
-        : [item.document_id],
-    );
+export function groupByParent<T>(
+  items: readonly T[],
+  parentOf: (item: T) => string | undefined,
+) {
+  const children = new Map<string | undefined, T[]>();
+  for (const item of items) {
+    const parent = parentOf(item);
+    const group = children.get(parent);
+    if (group) group.push(item);
+    else children.set(parent, [item]);
+  }
+  return children;
+}
+
+function documentOrder(items: readonly TeamHubDocumentPlacementNode[]) {
+  const children = groupByParent(items, (item) => item.parent_id);
+  function visit(parent?: string): string[] {
+    return (children.get(parent) ?? [])
+      .sort(compareTreeItems)
+      .flatMap((item) =>
+        item.node_kind === "folder" ? visit(item.id) : [item.document_id],
+      );
+  }
+  return visit();
 }
 
 /**
