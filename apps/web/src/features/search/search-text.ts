@@ -56,6 +56,15 @@ export function* searchSpans(text: string, query: string) {
   }
 }
 
+/** Keep an upper bound without returning part of a grapheme. */
+export function searchPrefix(text: string, limit: number) {
+  if (text.length <= limit) return text;
+  return text.slice(
+    0,
+    graphemes.segment(text).containing(limit)?.index ?? limit,
+  );
+}
+
 /**
  * The passage around the first match: `before` characters ahead of it and
  * `radius` after, so a narrow line can open close to the match and keep the
@@ -68,11 +77,16 @@ export function snippetAround(
   before = radius,
 ) {
   const flat = text.replace(/\s+/g, " ").trim();
-  if (!query) return flat.slice(0, radius * 2);
+
   const match = searchSpans(flat, query).next().value;
-  if (!match) return flat.slice(0, radius * 2);
-  const start = Math.max(0, match.start - before);
-  const end = Math.min(flat.length, match.end + radius);
+  if (!match) return searchPrefix(flat, radius * 2);
+  const segments = graphemes.segment(flat);
+  const start =
+    segments.containing(Math.max(0, match.start - before))?.index ?? 0;
+  const last = segments.containing(
+    Math.min(flat.length, match.end + radius) - 1,
+  );
+  const end = last ? last.index + last.segment.length : flat.length;
   return `${start > 0 ? "…" : ""}${flat.slice(start, end)}${end < flat.length ? "…" : ""}`;
 }
 

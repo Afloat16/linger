@@ -55,3 +55,8 @@ it("keeps the snippet centered after expanding case conversions", () => {
     { start: 2, end: 3 },
   ]);
 });
+
+it("keeps emoji and combining marks whole on both snippet edges", () => {
+  expect(snippetAround("a😀Xe\u0301b", "x", 1)).toBe("…😀Xe\u0301…");
+  expect(snippetAround("a😀b", "missing", 1)).toBe("a");
+});
