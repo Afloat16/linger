@@ -28,3 +28,9 @@ it("excludes deep descendants but leaves siblings available", () => {
   expect(ids.has("5999")).toBe(true);
   expect(ids.has("sibling")).toBe(false);
 });
+
+it("visits a shared placement loop just once", () => {
+  expect(
+    folderSubtree("a", [folder("a", "b"), folder("b", "a"), folder("c", "b")]),
+  ).toEqual(new Set(["a", "b", "c"]));
+});
