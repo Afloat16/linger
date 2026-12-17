@@ -219,7 +219,7 @@ function useSharedDocumentsTreeModel({
     );
     const ancestors = new Set<string>();
     let parentId = active?.parent_id;
-    while (parentId !== undefined) {
+    while (parentId !== undefined && !ancestors.has(parentId)) {
       ancestors.add(parentId);
       parentId = byId.get(parentId)?.parent_id;
     }
