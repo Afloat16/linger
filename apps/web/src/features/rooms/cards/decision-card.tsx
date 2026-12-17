@@ -83,6 +83,10 @@ const ComputerPermissionDecision = lazy(async () => {
   const module = await import("./decision-computer-permission-view");
   return { default: module.ComputerPermissionDecision };
 });
+const WebSiteAuthDecision = lazy(async () => {
+  const module = await import("./decision-web-site-auth-view");
+  return { default: module.WebSiteAuthDecision };
+});
 
 export type DecisionMessageCard = Extract<
   TeamHubMessageCard,
@@ -130,6 +134,7 @@ export function DecisionCard(props: DecisionCardProps) {
         </Suspense>
       );
     case "profile_setup_apps":
+    case "profile_setup_web_search":
     case "profile_setup_sources":
       return (
         <Suspense fallback={null}>
@@ -164,6 +169,12 @@ export function DecisionCard(props: DecisionCardProps) {
       return (
         <Suspense fallback={null}>
           <ComputerPermissionDecision {...props} />
+        </Suspense>
+      );
+    case "web_site_auth":
+      return (
+        <Suspense fallback={null}>
+          <WebSiteAuthDecision {...props} />
         </Suspense>
       );
     default:

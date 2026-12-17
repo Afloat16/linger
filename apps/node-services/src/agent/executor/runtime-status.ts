@@ -6,6 +6,7 @@ import { randomUUID } from "node:crypto";
 import type { TeamHubRuntimeStateClient } from "./teamhub-runtime-state-client.js";
 import type {
   RunActivityContentBlock,
+  RunActivityProgress,
   RunActivityStage,
   RunEvent,
 } from "./provider.js";
@@ -198,7 +199,12 @@ class TeamHubRuntimeStatusPublisher implements RuntimeStatusPublisher {
       }
       if (
         !isHttpBadRequest(error) ||
-        !events.some(({ event }) => "queue_ahead" in event)
+        !events.some(
+          ({ event }) =>
+            "queue_ahead" in event ||
+            "progress" in event ||
+            ("stage" in event && event.stage === "yielded"),
+        )
       ) {
         throw error;
       }
@@ -206,12 +212,31 @@ class TeamHubRuntimeStatusPublisher implements RuntimeStatusPublisher {
         executionId,
         operation: "offerPresentationEvents",
       });
+      // Strip only the newest stage value first so older TeamHub releases that
+      // already accept queue_ahead still keep queue depth after a yield.
+      const hasYieldedStage = events.some(
+        ({ event }) => "stage" in event && event.stage === "yielded",
+      );
       const legacy = events.flatMap((offered) => {
-        if (!("queue_ahead" in offered.event)) return [offered];
-        const { queue_ahead: _, ...event } = offered.event;
-        return event.stage === undefined && event.title === undefined
-          ? []
-          : [{ ...offered, event }];
+        const { event } = offered;
+        if (hasYieldedStage) {
+          if ("stage" in event && event.stage === "yielded") {
+            const { stage: _, ...rest } = event;
+            return [{ ...offered, event: rest }];
+          }
+          return [offered];
+        }
+        if ("queue_ahead" in event) {
+          const { queue_ahead: _, ...rest } = event;
+          return rest.stage === undefined && rest.title === undefined
+            ? []
+            : [{ ...offered, event: rest }];
+        }
+        if ("progress" in event) {
+          const { progress: _, ...rest } = event;
+          return [{ ...offered, event: rest }];
+        }
+        return [offered];
       });
       await this.#offer(executionId, legacy, isRunRevoked);
     }
@@ -313,7 +338,7 @@ const toContractEvent = (
     if (update.stage !== undefined) {
       if (
         update.status !== "queued" ||
-        update.stage !== "loading_local_model"
+        (update.stage !== "loading_local_model" && update.stage !== "yielded")
       ) {
         throw new TypeError("Runtime status stage is invalid");
       }
@@ -353,6 +378,7 @@ const toContractEvent = (
     assertActivityId(update.activityId);
     assertPublicActivityText(update.title, "title");
     assertPublicActivityContent(update.content);
+    const progress = serializePublicActivityProgress(update.progress);
     return {
       type: update.type,
       activity_id: update.activityId,
@@ -361,15 +387,18 @@ const toContractEvent = (
       ...(update.content === undefined
         ? {}
         : { content: update.content.map((block) => ({ ...block })) }),
+      ...(progress === undefined ? {} : { progress }),
     };
   }
   if (update.type === "activity.updated") {
     assertActivityId(update.activityId);
     assertPublicActivityText(update.detail, "detail");
+    const progress = serializePublicActivityProgress(update.progress);
     return {
       type: update.type,
       activity_id: update.activityId,
       detail: update.detail,
+      ...(progress === undefined ? {} : { progress }),
     };
   }
   if (update.type === "activity.finished") {
@@ -438,4 +467,34 @@ const assertPublicActivityContent = (
       throw new TypeError("Runtime activity content block is invalid");
     }
   }
+};
+
+const serializePublicActivityProgress = (
+  progress: RunActivityProgress | undefined,
+): RunActivityProgress | undefined => {
+  if (progress === undefined) return undefined;
+  const serialized: RunActivityProgress = {};
+  for (const key of ["done", "total", "cached"] as const) {
+    const value = progress[key];
+    if (value === undefined) continue;
+    if (!Number.isSafeInteger(value) || value < 0) {
+      throw new TypeError(
+        `Runtime activity progress.${key} must be a non-negative integer`,
+      );
+    }
+    serialized[key] = value;
+  }
+  if (progress.percent !== undefined) {
+    if (
+      !Number.isSafeInteger(progress.percent) ||
+      progress.percent < 0 ||
+      progress.percent > 100
+    ) {
+      throw new TypeError(
+        "Runtime activity progress.percent must be an integer between 0 and 100",
+      );
+    }
+    serialized.percent = progress.percent;
+  }
+  return serialized;
 };

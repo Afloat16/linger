@@ -539,12 +539,15 @@ func (e AgentRuntimeSharedTaskScopeVersion) Valid() bool {
 // Defines values for AgentRuntimeWorkingStatusChangedEventStage.
 const (
 	LoadingLocalModel AgentRuntimeWorkingStatusChangedEventStage = "loading_local_model"
+	Yielded           AgentRuntimeWorkingStatusChangedEventStage = "yielded"
 )
 
 // Valid indicates whether the value is a known member of the AgentRuntimeWorkingStatusChangedEventStage enum.
 func (e AgentRuntimeWorkingStatusChangedEventStage) Valid() bool {
 	switch e {
 	case LoadingLocalModel:
+		return true
+	case Yielded:
 		return true
 	default:
 		return false
@@ -2849,6 +2852,7 @@ func (e VoiceLiveContextClient) Valid() bool {
 // Defines values for VoiceLiveContextLiveEngine.
 const (
 	Cascaded VoiceLiveContextLiveEngine = "cascaded"
+	Openai   VoiceLiveContextLiveEngine = "openai"
 	Xai      VoiceLiveContextLiveEngine = "xai"
 )
 
@@ -2856,6 +2860,8 @@ const (
 func (e VoiceLiveContextLiveEngine) Valid() bool {
 	switch e {
 	case Cascaded:
+		return true
+	case Openai:
 		return true
 	case Xai:
 		return true
@@ -3014,6 +3020,33 @@ func (e VoiceRecordingReportState) Valid() bool {
 	}
 }
 
+// Defines values for WebSearchKeyBackend.
+const (
+	WebSearchKeyBackendBrave     WebSearchKeyBackend = "brave"
+	WebSearchKeyBackendExa       WebSearchKeyBackend = "exa"
+	WebSearchKeyBackendFirecrawl WebSearchKeyBackend = "firecrawl"
+	WebSearchKeyBackendTavily    WebSearchKeyBackend = "tavily"
+	WebSearchKeyBackendYou       WebSearchKeyBackend = "you"
+)
+
+// Valid indicates whether the value is a known member of the WebSearchKeyBackend enum.
+func (e WebSearchKeyBackend) Valid() bool {
+	switch e {
+	case WebSearchKeyBackendBrave:
+		return true
+	case WebSearchKeyBackendExa:
+		return true
+	case WebSearchKeyBackendFirecrawl:
+		return true
+	case WebSearchKeyBackendTavily:
+		return true
+	case WebSearchKeyBackendYou:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for WorkItemKind.
 const (
 	WorkItemKindIssue WorkItemKind = "issue"
@@ -3155,6 +3188,9 @@ type AgentEffectiveResources struct {
 	// EffectiveSha256 Deterministic digest of the effective Skill set, connected_apps and connected_app_keys; Agent Service compares it at Run boundaries.
 	EffectiveSha256 string                `json:"effective_sha256"`
 	Skills          []AgentEffectiveSkill `json:"skills"`
+
+	// WebSearchKeyBackends Sorted IDs of web search backends that currently have a usable saved API key (non-rejected). Folded into effective_sha256 so warm sessions rebuild dynamic instructions when keys are added or removed.
+	WebSearchKeyBackends *[]WebSearchKeyBackend `json:"web_search_key_backends,omitempty"`
 }
 
 // AgentEffectiveSkill defines model for AgentEffectiveSkill.
@@ -3393,6 +3429,14 @@ type AgentRuntimeActivityKind string
 // AgentRuntimeActivityOutcome defines model for AgentRuntimeActivityOutcome.
 type AgentRuntimeActivityOutcome string
 
+// AgentRuntimeActivityProgress defines model for AgentRuntimeActivityProgress.
+type AgentRuntimeActivityProgress struct {
+	Cached  *int64 `json:"cached,omitempty"`
+	Done    *int64 `json:"done,omitempty"`
+	Percent *int   `json:"percent,omitempty"`
+	Total   *int64 `json:"total,omitempty"`
+}
+
 // AgentRuntimeActivityStartedEvent defines model for AgentRuntimeActivityStartedEvent.
 type AgentRuntimeActivityStartedEvent struct {
 	// ActivityId Opaque identity of one logical activity within a local Run. Provider-native item identifiers must not cross the Runtime adapter boundary.
@@ -3400,17 +3444,19 @@ type AgentRuntimeActivityStartedEvent struct {
 	Content    *[]AgentRuntimeActivityContentBlock `json:"content,omitempty"`
 
 	// Kind Runtime-neutral kind of an activity. Each Runtime adapter classifies its own tools; a single shell command gets the kind its program shows. Clients present an activity by kind, not by tool name.
-	Kind  AgentRuntimeActivityKind `json:"kind"`
-	Title string                   `json:"title"`
-	Type  string                   `json:"type"`
+	Kind     AgentRuntimeActivityKind      `json:"kind"`
+	Progress *AgentRuntimeActivityProgress `json:"progress,omitempty"`
+	Title    string                        `json:"title"`
+	Type     string                        `json:"type"`
 }
 
 // AgentRuntimeActivityUpdatedEvent defines model for AgentRuntimeActivityUpdatedEvent.
 type AgentRuntimeActivityUpdatedEvent struct {
 	// ActivityId Opaque identity of one logical activity within a local Run. Provider-native item identifiers must not cross the Runtime adapter boundary.
-	ActivityId AgentRuntimeActivityId `json:"activity_id"`
-	Detail     string                 `json:"detail"`
-	Type       string                 `json:"type"`
+	ActivityId AgentRuntimeActivityId        `json:"activity_id"`
+	Detail     string                        `json:"detail"`
+	Progress   *AgentRuntimeActivityProgress `json:"progress,omitempty"`
+	Type       string                        `json:"type"`
 }
 
 // AgentRuntimeCommandId defines model for AgentRuntimeCommandId.
@@ -3775,10 +3821,10 @@ type AgentRuntimeWorkState struct {
 
 // AgentRuntimeWorkingStatusChangedEvent defines model for AgentRuntimeWorkingStatusChangedEvent.
 type AgentRuntimeWorkingStatusChangedEvent struct {
-	// QueueAhead Optional count of active or queued runs ahead when status is queued.
+	// QueueAhead Optional 1-indexed position in the model or capacity wait queue when status is queued (0 when admitted).
 	QueueAhead *int32 `json:"queue_ahead,omitempty"`
 
-	// Stage Optional structured stage for queued status (for example loading_local_model while a standby local model loads before the Runtime starts). Clients branch on stage, never title prose.
+	// Stage Optional structured stage for queued status (loading_local_model while a standby local model loads before the Runtime starts, or yielded after a background Task yielded its model slot to higher- priority work and is waiting to resume). Clients branch on stage, never title prose.
 	Stage  *AgentRuntimeWorkingStatusChangedEventStage `json:"stage,omitempty"`
 	Status AgentRuntimeWorkingStatusChangedEventStatus `json:"status"`
 
@@ -3787,7 +3833,7 @@ type AgentRuntimeWorkingStatusChangedEvent struct {
 	Type  string  `json:"type"`
 }
 
-// AgentRuntimeWorkingStatusChangedEventStage Optional structured stage for queued status (for example loading_local_model while a standby local model loads before the Runtime starts). Clients branch on stage, never title prose.
+// AgentRuntimeWorkingStatusChangedEventStage Optional structured stage for queued status (loading_local_model while a standby local model loads before the Runtime starts, or yielded after a background Task yielded its model slot to higher- priority work and is waiting to resume). Clients branch on stage, never title prose.
 type AgentRuntimeWorkingStatusChangedEventStage string
 
 // AgentRuntimeWorkingStatusChangedEventStatus defines model for AgentRuntimeWorkingStatusChangedEvent.Status.
@@ -4924,7 +4970,25 @@ type LocalModelsKitUpdateState string
 
 // LocalModelsKitUpdateStatus Status snapshot of the Computer's localmodels kit updater.
 type LocalModelsKitUpdateStatus struct {
-	AutoCheckEnabled bool               `json:"auto_check_enabled"`
+	AutoCheckEnabled bool `json:"auto_check_enabled"`
+
+	// AutoUpdateEnabled Whether silent automatic installation of signed stable thin-kit localmodels updates is currently enabled on this Computer. Sent only when service_features declares local_models_kit_auto_update.
+	AutoUpdateEnabled *bool `json:"auto_update_enabled,omitempty"`
+
+	// AutoUpdateEnvForced True when LINGER_LOCALMODELS_KIT_AUTO_UPDATE explicitly overrides the persisted automatic update preference on this Computer.
+	AutoUpdateEnvForced *bool `json:"auto_update_env_forced,omitempty"`
+
+	// AutoUpdateLastError Concise diagnostic summary of the last silent auto-update failure, scrubbed for the owner and omitted for other tenant members.
+	AutoUpdateLastError *string `json:"auto_update_last_error,omitempty"`
+
+	// AutoUpdateSkipReason Structured reason why silent automatic apply was skipped for an available update (for example disabled, env_disabled, non_stable_channel, non_thin_kit, retry_backoff, failure_suppressed).
+	AutoUpdateSkipReason *string `json:"auto_update_skip_reason,omitempty"`
+
+	// AutoUpdated True when the active kit version was installed by a silent automatic update and the notice has not been dismissed.
+	AutoUpdated *bool `json:"auto_updated,omitempty"`
+
+	// AutoUpdatedAt UTC timestamp in RFC 3339 format with an explicit offset.
+	AutoUpdatedAt    *Timestamp         `json:"auto_updated_at,omitempty"`
 	AvailableEngines *map[string]string `json:"available_engines,omitempty"`
 	AvailableVersion *string            `json:"available_version,omitempty"`
 	Channel          *string            `json:"channel,omitempty"`
@@ -4945,12 +5009,21 @@ type LocalModelsKitUpdateStatus struct {
 	IncompatibleReason *string               `json:"incompatible_reason,omitempty"`
 
 	// LastAppliedAt UTC timestamp in RFC 3339 format with an explicit offset.
-	LastAppliedAt    *Timestamp           `json:"last_applied_at,omitempty"`
-	MinLingerVersion *string              `json:"min_linger_version,omitempty"`
-	ReleaseNotes     *map[string][]string `json:"release_notes,omitempty"`
-	RolledBackFrom   *string              `json:"rolled_back_from,omitempty"`
-	RolledBackTo     *string              `json:"rolled_back_to,omitempty"`
-	SpeedBps         *int64               `json:"speed_bps,omitempty"`
+	LastAppliedAt    *Timestamp `json:"last_applied_at,omitempty"`
+	MinLingerVersion *string    `json:"min_linger_version,omitempty"`
+
+	// PreviousVersion Previously active or bundled localmodels kit version that rollback restores when rollback_available is true.
+	PreviousVersion *string              `json:"previous_version,omitempty"`
+	ReleaseNotes    *map[string][]string `json:"release_notes,omitempty"`
+
+	// ReleaseNotesUrl Optional HTTPS release notes URL signed inside the kit manifest.
+	ReleaseNotesUrl *string `json:"release_notes_url,omitempty"`
+
+	// RollbackAvailable True when a verified previous localmodels kit is available on disk for immediate zero-restart rollback.
+	RollbackAvailable *bool   `json:"rollback_available,omitempty"`
+	RolledBackFrom    *string `json:"rolled_back_from,omitempty"`
+	RolledBackTo      *string `json:"rolled_back_to,omitempty"`
+	SpeedBps          *int64  `json:"speed_bps,omitempty"`
 
 	// State Lifecycle state of the Computer's decoupled localmodels kit updater.
 	State LocalModelsKitUpdateState `json:"state"`
@@ -6360,9 +6433,13 @@ type VoiceRuntimeProviderKeys struct {
 
 	// LocalAsrUrl Optional direct OpenAI-compatible speech transcription base URL for headless deployments without an enrolled Computer.
 	LocalAsrUrl  *string `json:"local_asr_url,omitempty"`
+	OpenaiApiKey *string `json:"openai_api_key,omitempty"`
 	SonioxApiKey *string `json:"soniox_api_key,omitempty"`
 	XaiApiKey    *string `json:"xai_api_key,omitempty"`
 }
+
+// WebSearchKeyBackend A backend that takes an API key saved in the product. you is deprecated and removed; naming it fails with 400 invalid_input.
+type WebSearchKeyBackend string
 
 // WorkItemCommentCreateRequest Concatenating segment content in order must equal body.
 type WorkItemCommentCreateRequest struct {

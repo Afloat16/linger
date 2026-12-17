@@ -256,6 +256,7 @@ type notionBlock struct {
 	Bulleted    notionRichText `json:"bulleted_list_item"`
 	Numbered    notionRichText `json:"numbered_list_item"`
 	ToDo        notionTodo     `json:"to_do"`
+	Toggle      notionRichText `json:"toggle"`
 	Quote       notionRichText `json:"quote"`
 	Callout     notionRichText `json:"callout"`
 	Code        notionRichText `json:"code"`
@@ -294,6 +295,8 @@ func notionBlockLine(block notionBlock) string {
 			marker = "- [x] "
 		}
 		return marker + notionRichPlain(block.ToDo.notionRichText)
+	case "toggle":
+		return notionRichPlain(block.Toggle)
 	case "quote":
 		return "> " + notionRichPlain(block.Quote)
 	case "callout":
@@ -396,6 +399,9 @@ func notionPropertyValues(properties map[string]json.RawMessage) []string {
 }
 
 func notionPropertyPlain(raw json.RawMessage) string {
+	type option struct {
+		Name string `json:"name"`
+	}
 	var property struct {
 		Type  string `json:"type"`
 		Title []struct {
@@ -404,13 +410,13 @@ func notionPropertyPlain(raw json.RawMessage) string {
 		RichText []struct {
 			PlainText string `json:"plain_text"`
 		} `json:"rich_text"`
-		Select *struct {
-			Name string `json:"name"`
-		} `json:"select"`
-		URL      string       `json:"url"`
-		Email    string       `json:"email"`
-		Checkbox bool         `json:"checkbox"`
-		Number   *json.Number `json:"number"`
+		Select      *option      `json:"select"`
+		Status      *option      `json:"status"`
+		MultiSelect []option     `json:"multi_select"`
+		URL         string       `json:"url"`
+		Email       string       `json:"email"`
+		Checkbox    bool         `json:"checkbox"`
+		Number      *json.Number `json:"number"`
 	}
 	if json.Unmarshal(raw, &property) != nil {
 		return ""
@@ -424,6 +430,18 @@ func notionPropertyPlain(raw json.RawMessage) string {
 		if property.Select != nil {
 			return strings.TrimSpace(property.Select.Name)
 		}
+	case "status":
+		if property.Status != nil {
+			return strings.TrimSpace(property.Status.Name)
+		}
+	case "multi_select":
+		var names []string
+		for _, item := range property.MultiSelect {
+			if name := strings.TrimSpace(item.Name); name != "" {
+				names = append(names, name)
+			}
+		}
+		return strings.Join(names, ", ")
 	case "url":
 		return strings.TrimSpace(property.URL)
 	case "email":

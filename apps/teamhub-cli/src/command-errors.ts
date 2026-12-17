@@ -82,6 +82,10 @@ const templates: Record<RemoteCode, string> = {
     "Waiting for the user to add a web search API key; a card asking for it is in the chat. End your turn: the card's result wakes you. If the user declines, don't retry.",
   search_quota_exhausted:
     "The web search account has no credit or quota left; try another backend or continue without web search.",
+  local_search_disabled:
+    "Local browser and free-source web search is turned off for your account. Re-enable it in Connectors -> Web search or connect a search provider with teamhub web connect <tavily|brave|firecrawl|exa>.",
+  login_site_requested:
+    "Waiting for the user to authorize signed-in local browser access to this site; a card asking for permission is in the chat. End your turn and wait for the decision.",
   tool_not_found: "The application tool is unavailable for this account.",
   invalid_tool_arguments:
     "The application rejected these arguments; check this command's --help and --schema.",
@@ -169,6 +173,8 @@ const exitCodes: Record<ErrorCode, 1 | 2 | 3 | 4 | 5> = {
   provider_key_required: 4,
   search_key_requested: 4,
   search_quota_exhausted: 1,
+  local_search_disabled: 3,
+  login_site_requested: 4,
   tool_not_found: 5,
   invalid_tool_arguments: 2,
   provider_auth_failed: 3,
@@ -230,11 +236,16 @@ export function formatCommandError(
       "draft_id",
       "partial_receipts",
       "backend",
+      "site_domain",
       "origin",
       "reason",
+      "media_type",
       "ready_backends",
       "unknown_skills",
       "available_skills",
+      "next",
+      "tip_posted",
+      "local_search",
       "retry_after_seconds",
       "group",
       "commands",
@@ -266,6 +277,19 @@ export function renderCommandError(error: CommandError): string {
   return [
     `teamhub: ${singleLine(error.code)}: ${error.message}`,
     error.command ? `Command: teamhub ${error.command}` : "",
+    typeof error.details?.backend === "string"
+      ? `Backend: ${singleLine(error.details.backend)}`
+      : "",
+    typeof error.details?.reason === "string"
+      ? `Reason: ${singleLine(error.details.reason)}`
+      : "",
+    error.code === "page_unreadable" &&
+    typeof error.details?.http_status === "number"
+      ? `HTTP status: ${error.details.http_status}`
+      : "",
+    typeof error.details?.media_type === "string"
+      ? `Media type: ${singleLine(error.details.media_type)}`
+      : "",
     error.target
       ? ["thread", "inbox"].includes(error.target.type)
         ? `Target: --${error.target.type} ${singleLine(error.target.id)}`
@@ -299,6 +323,10 @@ export function renderCommandError(error: CommandError): string {
     error.details.ready_backends.length
       ? `Ready backends: ${error.details.ready_backends.map((item) => singleLine(displayText(item))).join(", ")}`
       : "",
+    Array.isArray(error.details?.next) && error.details.next.length
+      ? `Next: ${error.details.next.map((item) => singleLine(displayText(item))).join(", ")}`
+      : "",
+    error.details?.tip_posted === true ? "Tip posted: yes" : "",
     Array.isArray(error.details?.unknown_skills)
       ? `Unknown or unavailable Skills: ${error.details.unknown_skills.map((item) => singleLine(displayText(item))).join(", ")}`
       : "",

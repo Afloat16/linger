@@ -1213,16 +1213,19 @@ components:
           enum: [queued, working, thinking, waiting_background]
         stage:
           type: string
-          enum: [loading_local_model]
+          enum: [loading_local_model, yielded]
           description: >-
-            Optional structured stage for queued status (for example
-            loading_local_model while a standby local model loads before the
-            Runtime starts). Clients branch on stage, never title prose.
+            Optional structured stage for queued status (loading_local_model
+            while a standby local model loads before the Runtime starts, or
+            yielded after a background Task yielded its model slot to higher-
+            priority work and is waiting to resume). Clients branch on stage,
+            never title prose.
         queue_ahead:
           type: integer
           format: int32
           minimum: 0
-          description: Optional count of active or queued runs ahead when status is queued.
+          description: >-
+            Optional 1-indexed position in the model or capacity wait queue when status is queued (0 when admitted).
         title:
           type: string
           minLength: 1
@@ -1440,6 +1443,26 @@ components:
       description: >-
         One explicitly projected, bounded public detail block. Provider-native payloads must be
         redacted and normalized before entering this field.
+    AgentRuntimeActivityProgress:
+      type: object
+      additionalProperties: false
+      properties:
+        done:
+          type: integer
+          format: int64
+          minimum: 0
+        total:
+          type: integer
+          format: int64
+          minimum: 0
+        cached:
+          type: integer
+          format: int64
+          minimum: 0
+        percent:
+          type: integer
+          minimum: 0
+          maximum: 100
     AgentRuntimeActivityStartedEvent:
       type: object
       additionalProperties: false
@@ -1461,6 +1484,8 @@ components:
           maxItems: 6
           items:
             $ref: "#/components/schemas/AgentRuntimeActivityContentBlock"
+        progress:
+          $ref: "#/components/schemas/AgentRuntimeActivityProgress"
     AgentRuntimeActivityUpdatedEvent:
       type: object
       additionalProperties: false
@@ -1475,6 +1500,8 @@ components:
           type: string
           minLength: 1
           maxLength: 200
+        progress:
+          $ref: "#/components/schemas/AgentRuntimeActivityProgress"
     AgentRuntimeActivityFinishedEvent:
       type: object
       additionalProperties: false

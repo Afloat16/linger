@@ -496,18 +496,28 @@ Gateway and runs Agents. The daemon exits with the app.
   `LINGER_SYSTEM_NO_PROXY`; the installer gives them to TeamHub, node-services,
   and daemon `model-source` commands (including `#byokCommand`, which resolves
   against the BYOK endpoint URL so local/bypassed hosts stay direct).
-  `ComputerDaemonModule` resolves the same OS proxy via `processProxyEnv` on
-  launch (after reading the computer credential, when the daemon environment
-  has no explicit `HTTPS_PROXY`), setting `HTTP_PROXY`, `HTTPS_PROXY`, and
-  `NO_PROXY` merged with loopback plus any non-loopback `gatewayUrl`/`serverUrl`
-  host that the OS proxy resolves to `DIRECT`, logging
-  `computer_daemon.system_proxy` (`source`, `ms`) without the address. `DIRECT`,
-  SOCKS, a failure or a timeout pass none. It logs
-  `local_server.system_proxy` (`source`, `ms`), never the address. A
-  system proxy changed while the app runs applies at the next launch. A
-  launch whose resolution fails (a PAC or WPAD lookup past the timeout, or a
-  PAC server not up yet) passes none, so TeamHub and node-services restart
-  without the proxy, and the next launch that resolves it restarts them with
+  For the Computer daemon, an explicit `HTTPS_PROXY` or `ALL_PROXY` wins.
+  Otherwise Desktop opens an authenticated HTTP proxy on a random IPv4
+  loopback port per daemon. Desktop passes the relay in private
+  `LINGER_RUNTIME_HTTPS_PROXY` and, unless HTTP is already configured,
+  `LINGER_RUNTIME_HTTP_PROXY`. Only the Runtime environment receives those
+  as standard proxy variables, replacing empty aliases regardless of case.
+  The daemon, detached downloads and managed services retain the existing
+  host proxy settings. The proxy asks Chromium for the actual HTTP or CONNECT
+  origin on each new request or tunnel, independent of the Runtime and model vendor.
+  The first DIRECT, HTTP(S) or SOCKS route wins. The pinned proxy-chain patch
+  removes IPv6 URL brackets at the socket boundary. SOCKS4 resolves HTTP
+  and CONNECT names locally to IPv4 and rejects IPv6 literals. SOCKS5
+  resolves names upstream. A rejected, unsupported or timed-out (1.5 s)
+  lookup fails that request without silently going direct.
+  TLS stays end to end. Existing tunnels keep their route. An existing
+  `HTTP_PROXY` is preserved. `NO_PROXY` keeps user entries, loopback and
+  gateway/server hosts marked DIRECT at launch. The listener closes on
+  cancelled launch or daemon exit. `computer_daemon.system_proxy` logs the
+  source of routing and setup duration, never credentials or destinations.
+  The installer logs `local_server.system_proxy` and still resolves its own
+  proxy at launch. A failed lookup there starts the services without the
+  proxy, and the next successful launch restarts them with
   it again. `UpdaterModule`'s release checks and downloads use
   `createProxiedFetch` (`system-proxy.ts`), which routes through an isolated
   in-memory Electron session (`linger-outbound-proxy`, `cache: false`)
@@ -649,7 +659,7 @@ Gateway and runs Agents. The daemon exits with the app.
   the renewal named when it never bound a Daemon Identity and has no Agents
   (the orphan that earlier Set Up Again left), in the same transaction.
   Before installing or resuming it moves the
-  `COMPOSIO_API_KEY`, `SONIOX_API_KEY`, `XAI_API_KEY` and `TZ` of an unpacked
+  `COMPOSIO_API_KEY`, `SONIOX_API_KEY`, `XAI_API_KEY`, `OPENAI_LIVE_API_KEY` and `TZ` of an unpacked
   source package's `.env` into `<home>/instances/desktop/user.env` once and
   deletes that `.env` (never a `LINGER_CHECKOUT`'s), logging only the names
   of other values it drops; the installer reads only `user.env` for the
@@ -665,7 +675,7 @@ Gateway and runs Agents. The daemon exits with the app.
   `local_server.computer_offline_after_agents`. The setup page sends no
   keys; the Composio key is set in Linger's Settings › Security › API keys.
   `local.start` still accepts it (`provider-keys.ts`); voice keys are saved in the app,
-  and a `SONIOX_API_KEY` or `XAI_API_KEY` written into `user.env` by hand
+  and a `SONIOX_API_KEY`, `XAI_API_KEY` or `OPENAI_LIVE_API_KEY` written into `user.env` by hand
   still reaches the services and overrides the app's. Keys sent with `local.start` are saved
   before the installer starts (`installer.js --instance desktop --user-keys`,
   the keys on stdin) into the owner-only `instances/desktop/user.env` of the
@@ -703,8 +713,11 @@ Gateway and runs Agents. The daemon exits with the app.
   `WindowManager.prewarmAssets(origin)`; once `installer_job` completes without
   sign-in required, `loadRuntime`, `handleLegacyBackup`, and `signInOwner` run
   in parallel (with a scoped `AbortController` so any failure cancels a pending
-  runtime lookup) before recording state, calling `enroll()`, preloading the
-  hidden window (`preloadAuthenticated`), and awaiting agents.
+  runtime lookup) before recording state, calling `enroll()`, awaiting agents
+  and pruning old sources, and only then preloading the hidden window
+  (`preloadAuthenticated`, while `setServer(..., { reason: "local_ready" })`
+  defers navigating an already-hidden window so re-setup follows the same
+  post-agent preload timing).
 - `src/main/updater.ts` and `src/main/update-download.ts`: `UpdaterModule` defers startup leftover cleanup
   (`.Linger-old-*` and stale `.Linger-update-*` in `downloadDirectory` as well
   as legacy entries beside the macOS app bundle or Windows `installDir`, plus
@@ -854,7 +867,17 @@ Gateway and runs Agents. The daemon exits with the app.
   `did-fail-load` after `show()`, with a short 1500 ms timeout fallback so a
   stalled load still reveals the window; `preloadAuthenticated` loads the
   enrolled server in the hidden window without showing it, and `prewarmAssets`
-  warms `/` and `/assets/*` in `session.defaultSession`'s HTTP cache. On
+  warms `/` and `/assets/*` in `session.defaultSession`'s HTTP cache. Setup
+  handoff (`finish` -> `WindowManager.openFromSetup()`) verifies a hidden
+  preloaded window is cleanly loaded on the server origin and not showing a Web
+  route error surface (bounded 250 ms DOM probe for `[data-route-error-surface]`
+  or legacy `main.unreachable-stage[data-state]`), reloading while hidden if it
+  failed or landed on an error surface and waiting on `#pendingShow` if a
+  preload is still in flight. Reopening a hidden window via `show()` likewise
+  reloads when it is stuck on a failed load
+  (`showingShellPage === "none" && loadFailed`) or `app://offline` for a
+  configured server, while leaving `starting` and `start-failed` shell recovery
+  pages intact. On
   launch the window loads `serverUrl` without a blocking HTTP probe; if
   `did-fail-load` fires for the current `serverUrl` and
   `localServer.isStarting(serverUrl)` sees an active resume (or a valid
@@ -1405,6 +1428,10 @@ Gateway and runs Agents. The daemon exits with the app.
   (or Linux `xdg-open`) enforce the canonical `@linger/service-kit/executable-artifact`
   blocklist against request metadata, server `Content-Type` /
   `Content-Disposition` headers, and final on-disk filenames.
+- `context-menu.ts` (`src/main/context-menu.ts`) attaches a localized native
+  Electron `context-menu` handler to the main content view (providing Copy
+  Image, Save Image As…, Copy Link Address, and standard text edit items while
+  yielding automatically to renderer `preventDefault()` custom menus).
 - Keep Electron imports out of files with unit tests; inject Electron APIs.
 
 ## Local Full Stack
@@ -1543,18 +1570,40 @@ building a package.
   restore if `dbBackupFile` was recorded, denylist the interrupted release,
   restart `current`, clear the fence, and delete `pending.json`.
 - `BundleUpdaterModule` polls signed Schema 3 `app-manifest.json` feeds (via
-  `configuredUpdateFeedUrl` in `config.ts`) with bounded request/idle timeouts
-  and `stop()` cancellation (capturing `generation` and `stopSignal` before
-  initial awaits and threading `stopSignal` through manifest/mirror/artifact
-  fetches), enforcing rollout buckets, anti-downgrade, denylist, and
-  `minShellVersion` / `compatIndex` gates. `update-state.ts` merges Shell,
-  BundleUpdater (`shell-required` included), and Orchestrator states once and
-  routes `installDesktopUpdate()` for both `DesktopIpcModule` and `TrayModule`
-  (opening the Shell release page when `shell-required` is active without a
-  staged Shell installer).
+  `configuredUpdateFeedUrl` in `config.ts`; on GitHub Releases, `stable` maps
+  to `releases/latest/download/` while `beta`/`canary` keep
+  `releases/download/channel-<channel>/` in `update-manifest.ts`) with bounded
+  request/idle timeouts and `stop()` cancellation (capturing `generation` and
+  `stopSignal` before initial awaits and threading `stopSignal` through
+  manifest/mirror/artifact fetches), enforcing rollout buckets, anti-downgrade,
+  denylist, and `minShellVersion` / `compatIndex` gates. In local-server mode,
+  `BundleUpdaterModule` (`shouldManageUpdates()`) is the single update decision
+  source: `UpdaterModule` skips its independent background `manifest.json`
+  timer (`isManagedByBundleUpdater`) so compatible installs take only 2+1
+  hot-updates; when `shellVersion < minShellVersion` (and no `compatIndex`
+  fallback applies), `onShellUpgradeRequired` delegates to
+  `UpdaterModule.applyVerifiedShell(manifest.shell)` (deriving the download
+  page URL from the shell package's release tag) or `UpdaterModule.check()`,
+  and 404 on `stable` falls back via `onManifestMissing` to
+  `UpdaterModule.check()` (holding `checking` across both delegated callbacks so
+  manual checks never flash transient `idle` or premature `download-shell`, and
+  surfacing delegated check failures back for 5-minute retry backoff).
+  `update-state.ts` merges Shell (including `failed`), BundleUpdater (`staged`
+  bridged as `checking` during async `onBundleStaged` handoff and
+  `shell-required` included), and Orchestrator states once and routes both
+  `checkDesktopUpdates()` and `installDesktopUpdate()` for `DesktopIpcModule`
+  and `TrayModule` (opening the Shell release page when `shell-required` is
+  active without a staged Shell installer). `about-panel.ts`
+  syncs macOS `app.setAboutPanelOptions()` with the active effective app
+  version on cold start, `release.committed`, and `release.rolled_back`.
 - `ReleaseOrchestratorModule` serializes `applyStaged()` with a synchronous
-  in-flight guard, cancels any active post-commit `HealthWatchdog` observation
-  window on entering `"applying"`, treats `node-native-deps`-only updates as
+  in-flight guard (deferring any newer `bundle.staged` version that arrives
+  during `applyStaged()` and replaying `onBundleStaged()` once the transition
+  settles), cancels any active post-commit `HealthWatchdog` observation
+  window on entering `"applying"`, records a one-time `completedUpdate` notice
+  across the post-commit renderer reload (exposed via `IPC.updateInfo`,
+  filtered/cleared via `IPC.updateMarkChangelogSeen`, and cleared on rollback),
+  treats `node-native-deps`-only updates as
   backend restarts, suspends `LocalServer` auto-recovery during
   transitions/rollbacks (`LocalServer.suspendRecovery()` also awaits bounded
   completion of any in-flight `#activeResume`/`#activeReconcile` child before

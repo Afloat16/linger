@@ -5,19 +5,23 @@ search:
     security: [{ agentBearer: [] }]
     summary: Search the web through one backend with the deployment's saved key.
     description: >-
-      Without backend, TeamHub uses the default a Human chose exactly as if
-      the request named it, even when its key stopped working; without a
-      chosen default it uses the first ready backend in the order tavily,
-      brave, firecrawl, exa, you (with a key), then DuckDuckGo, which needs no key,
-      and details.origin is suggested. You.com without a key runs only when
-      named or chosen. A filter the backend cannot honor is
-      refused before any call. There is no automatic fallback to another
-      backend. When the backend needs a key the deployment lacks, or the
-      provider refused the saved one, or the keyless You.com searches are used
-      up, TeamHub posts (or reuses) a search_key card in the chat and answers
-      409 search_key_requested; details names the card and the backend it
-      shows. Saving any web search key answers the card and wakes the Agent
-      with the backend to use.
+      Without backend, TeamHub tries usable keyed backends in priority order:
+      the Human's chosen default first (when usable), then tavily, brave,
+      firecrawl, and exa, skipping backends that cannot honor the request's
+      filters and failing over to the next usable backend when one fails. When
+      no usable key is saved or every tried key is rejected, TeamHub posts at
+      most one non-blocking setup_tip card per Human every 24 hours and answers
+      503 dependency_unavailable with details.next=["browser_search"]. When
+      quota is exhausted across all tried backends, it posts a non-blocking
+      quota_tip card and answers 402 search_quota_exhausted with
+      details.next=["browser_search"]. Rate limits and transient provider
+      errors return their regular codes with details.next=["browser_search"]
+      and no card. With an explicit backend, there is no automatic fallback:
+      unsupported filters are refused before any call, and missing or rejected
+      keys post (or reuse) a blocking search_key card and answer 409
+      search_key_requested. Saving any web search key answers a blocking card
+      and wakes the Agent with the replayed results or backend to use.
+      Deprecated backends (you, duckduckgo) fail with 400 invalid_input.
     requestBody:
       required: true
       content:
@@ -68,7 +72,9 @@ open:
     description: >-
       Only provider backends open pages here; the CLI fetches direct itself,
       so TeamHub never requests the page URL. The Markdown is cut at 20,000
-      characters. Key failures post a search_key card as search does.
+      characters. Explicit provider calls specify a backend directly and are
+      not gated by allow_provider_open, which governs automatic fallback during
+      default web open. Key failures post a search_key card as search does.
     requestBody:
       required: true
       content:
@@ -180,5 +186,141 @@ connect:
         $ref: "../components/agent-api-errors.yaml#/components/responses/Forbidden"
       "503":
         $ref: "../components/agent-api-errors.yaml#/components/responses/ServiceUnavailable"
+      default:
+        $ref: "../components/agent-api-errors.yaml#/components/responses/InternalError"
+siteAuthCheck:
+  post:
+    operationId: checkAgentWebSiteAuthorization
+    tags: [Agent Business API]
+    security: [{ agentBearer: [] }]
+    summary: Check or request Human authorization to read a site in the signed-in local browser.
+    description: >-
+      Normalizes the target URL to its registrable domain (eTLD+1) and checks
+      whether an active unexpired grant exists for Human + Agent + site_domain.
+      When authorized, answers 200 with grant details. When unauthorized and
+      request_if_missing is false, answers 200 with authorized=false. Otherwise
+      posts or reuses a blocking web_site_auth decision card (30-minute TTL)
+      and answers 409 login_site_requested.
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "../components/web-search.yaml#/components/schemas/WebSiteAuthCheckRequest"
+    responses:
+      "200":
+        description: The authorization status for this site.
+        content:
+          application/json:
+            schema:
+              $ref: "../components/web-search.yaml#/components/schemas/WebSiteAuthCheckResponse"
+      "400":
+        $ref: "../components/agent-api-errors.yaml#/components/responses/BadRequest"
+      "401":
+        $ref: "../components/agent-api-errors.yaml#/components/responses/Unauthenticated"
+      "403":
+        $ref: "../components/agent-api-errors.yaml#/components/responses/Forbidden"
+      "409":
+        description: "login_site_requested: a web_site_auth card asking the Human to authorize signed-in browsing for this site is in the chat."
+        content:
+          application/json:
+            schema:
+              $ref: "../components/agent-api-errors.yaml#/components/schemas/AgentApiErrorEnvelope"
+      "503":
+        $ref: "../components/agent-api-errors.yaml#/components/responses/ServiceUnavailable"
+      default:
+        $ref: "../components/agent-api-errors.yaml#/components/responses/InternalError"
+siteReceipts:
+  post:
+    operationId: recordAgentWebSiteReceipt
+    tags: [Agent Business API]
+    security: [{ agentBearer: [] }]
+    summary: Record a non-waking Room receipt after reading a signed-in site locally.
+    description: >-
+      Aggregates per-Run page counts per site domain in the Room and posts or
+      updates a non-waking room_notice so the Human sees which signed-in sites
+      were read and how many pages were opened.
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "../components/web-search.yaml#/components/schemas/WebSiteReceiptRequest"
+    responses:
+      "200":
+        description: The recorded receipt summary.
+        content:
+          application/json:
+            schema:
+              $ref: "../components/web-search.yaml#/components/schemas/WebSiteReceiptResponse"
+      "400":
+        $ref: "../components/agent-api-errors.yaml#/components/responses/BadRequest"
+      "401":
+        $ref: "../components/agent-api-errors.yaml#/components/responses/Unauthenticated"
+      "403":
+        $ref: "../components/agent-api-errors.yaml#/components/responses/Forbidden"
+      default:
+        $ref: "../components/agent-api-errors.yaml#/components/responses/InternalError"
+localSearchConfig:
+  post:
+    operationId: configureAgentWebLocalSearch
+    tags: [Agent Business API]
+    security: [{ agentBearer: [] }]
+    summary: Read or update the sponsor Human's local search preferences.
+    description: >-
+      With an empty JSON object, returns the sponsor Human's current local
+      search preferences. When any update field is present, requires a running
+      direct-chat turn initiated by the sponsor Human and updates only that
+      Human's preferences, posting a non-waking Room notice.
+    requestBody:
+      required: false
+      content:
+        application/json:
+          schema:
+            $ref: "../components/web-search.yaml#/components/schemas/UpdateWebLocalSearchConfigRequest"
+    responses:
+      "200":
+        description: The current or updated local search preferences.
+        content:
+          application/json:
+            schema:
+              $ref: "../components/web-search.yaml#/components/schemas/WebLocalSearchConfig"
+      "400":
+        $ref: "../components/agent-api-errors.yaml#/components/responses/BadRequest"
+      "401":
+        $ref: "../components/agent-api-errors.yaml#/components/responses/Unauthenticated"
+      "403":
+        $ref: "../components/agent-api-errors.yaml#/components/responses/Forbidden"
+      default:
+        $ref: "../components/agent-api-errors.yaml#/components/responses/InternalError"
+searchNotices:
+  post:
+    operationId: recordAgentWebSearchNotice
+    tags: [Agent Business API]
+    security: [{ agentBearer: [] }]
+    summary: Record a throttled non-waking Room notice after local/free web search succeeds.
+    description: >-
+      Called by the CLI only after local/free fallback search succeeds. Posts a
+      lightweight room_notice (web_search_tip) at most once per 24 hours per
+      Human and kind so the user can jump directly to Connectors -> Web search.
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "../components/web-search.yaml#/components/schemas/WebSearchNoticeRequest"
+    responses:
+      "200":
+        description: Whether a new notice was posted.
+        content:
+          application/json:
+            schema:
+              $ref: "../components/web-search.yaml#/components/schemas/WebSearchNoticeResponse"
+      "400":
+        $ref: "../components/agent-api-errors.yaml#/components/responses/BadRequest"
+      "401":
+        $ref: "../components/agent-api-errors.yaml#/components/responses/Unauthenticated"
+      "403":
+        $ref: "../components/agent-api-errors.yaml#/components/responses/Forbidden"
       default:
         $ref: "../components/agent-api-errors.yaml#/components/responses/InternalError"

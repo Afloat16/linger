@@ -197,6 +197,12 @@ type Library struct {
 	// counts those changes.
 	changed chan struct{}
 	commits uint64
+	// leaseChanged is closed and replaced whenever a model's active use leases
+	// drop to zero so low-priority background prefix warm-ups wake cleanly.
+	leaseChanged chan struct{}
+	// idlePreempt holds cancellation handles for low-priority idle warm-up steps
+	// (such as background SSD disk pins) so AcquireUse interrupts them immediately.
+	idlePreempt map[string][]*idleWarmupHandle
 	// jobEnded holds, by model, commits at the moment its last supervised
 	// job ended; only a later change reflects that job's outcome.
 	jobEnded map[string]uint64
@@ -205,6 +211,8 @@ type Library struct {
 	// activity tracks active use leases and last-used timestamps by model ID
 	// for idle auto-unload.
 	activity map[string]*modelActivity
+	// piInstances keeps a stable identity for each continuous model load.
+	piInstances map[string]*PiModelInstance
 	// unloading tracks model IDs currently being unloaded by the idle sweeper
 	// so EnsureLoaded and IsLoadedHealthy never take the cached-loaded fast path
 	// against a model server that is shutting down.
@@ -226,7 +234,7 @@ type Library struct {
 	// local Pi model selector for disk-synced models before a Python status
 	// snapshot populates current.
 	diskEngines map[string]string
-	// thinkingControls caches llama.cpp /props thinking-control modes keyed by
+	// thinkingControls caches probed thinking-control modes keyed by
 	// "<normalizedBaseURL>|<servedModel>" so disk fast-path checks never hit
 	// the network on the user message -> provider_ready critical path.
 	thinkingControls map[string]string
@@ -325,8 +333,9 @@ func New(options Options) *Library {
 		prefixWarmups:       make(map[string]*activePrefixWarmup), prefixWarmed: make(map[string]prefixWarmupFingerprint),
 		causes:            make(map[string]*wire.LocalModelError),
 		installerLockWait: defaultInstallerLockWait, installerLockRetry: defaultInstallerLockRetry, settledCh: make(chan struct{}),
-		changed: make(chan struct{}), jobEnded: make(map[string]uint64), ensures: make(map[string]*ensureLoad),
+		changed: make(chan struct{}), leaseChanged: make(chan struct{}), idlePreempt: make(map[string][]*idleWarmupHandle), jobEnded: make(map[string]uint64), ensures: make(map[string]*ensureLoad),
 		activity: make(map[string]*modelActivity), unloading: make(map[string]struct{}),
+		piInstances:           make(map[string]*PiModelInstance),
 		pendingEngineUpgrades: make(map[string]pendingEngineUpgrade),
 		engineUpgrades:        make(map[string]*engineUpgradeOverlay),
 		engineUpgradeNotices:  make(map[string]*engineUpgradeNotice),
@@ -1062,6 +1071,15 @@ func (l *Library) applyCachedThinkingControls(specs []DirectPiModelSpec) []Direc
 	return out
 }
 
+func (l *Library) cachedPolyStrataThinkingControlLocked(baseURL string) string {
+	for _, result := range l.polySlots {
+		if result.status.hasStatus && sameEndpointRoot(result.target.baseURL, baseURL) {
+			return result.status.thinkingControl
+		}
+	}
+	return ""
+}
+
 func (l *Library) enrichLocalSpecsThinkingControl(ctx context.Context, specs []DirectPiModelSpec, expectedStopGen uint64) []DirectPiModelSpec {
 	if l == nil || len(specs) == 0 {
 		return specs
@@ -1073,19 +1091,40 @@ func (l *Library) enrichLocalSpecsThinkingControl(ctx context.Context, specs []D
 		if api == "" {
 			api = "openai-completions"
 		}
-		if api != "openai-completions" || len(spec.Efforts) == 0 || spec.ThinkingControl != "" {
+		if api != "openai-completions" || len(spec.Efforts) == 0 {
 			continue
 		}
 		if _, ok := parseLoopbackHTTPURL(spec.BaseURL, true); !ok {
 			continue
 		}
-		l.mu.Lock()
-		stale := l.closed || l.stoppingCount > 0 || l.stopGen != expectedStopGen
-		l.mu.Unlock()
-		if stale {
-			return out
+		engine := strings.TrimSpace(spec.Engine)
+		if engine == "" {
+			engine = l.EngineForModel(canonicalSpecPiModel(spec))
 		}
 		key := localThinkingControlKey(spec)
+		l.mu.Lock()
+		if l.closed || l.stoppingCount > 0 || l.stopGen != expectedStopGen {
+			l.mu.Unlock()
+			return out
+		}
+		if isPolyStrataEngine(normalizeEngineName(engine)) {
+			// Only cache authoritative status. Disk bootstrap can precede the probe.
+			if probed := l.cachedPolyStrataThinkingControlLocked(spec.BaseURL); probed != "" {
+				if l.thinkingControls == nil {
+					l.thinkingControls = make(map[string]string)
+				}
+				l.thinkingControls[key] = probed
+				out[i].ThinkingControl = probed
+			} else if spec.ThinkingControl == "" {
+				out[i].ThinkingControl = piThinkingControlReasoningEffortNone
+			}
+			l.mu.Unlock()
+			continue
+		}
+		l.mu.Unlock()
+		if spec.ThinkingControl != "" {
+			continue
+		}
 		probeCtx, cancel := context.WithTimeout(ctx, localLlamaPropsTimeout)
 		detected := probeLlamaThinkingControl(probeCtx, nil, spec.BaseURL, readLocalAPIKey(spec.APIKeyFile), true)
 		cancel()
@@ -1124,6 +1163,9 @@ func (l *Library) ensureDiskPiProfileSynced(records []diskModelRecord, targetSpe
 		return
 	}
 	l.recordDiskEnginesLocked(records)
+	if rec, ok := matchDiskModelByPiModel(records, targetSpec.PiModel); ok {
+		l.observePiModelLocked(rec.ID, targetSpec.PiModel, targetSpec.BaseURL)
+	}
 	// Merge only targetSpec (never pre-unload disk records) and do not bump
 	// specGen so an authoritative Refresh still prunes unloaded providers.
 	l.specs = mergeLoadedSpecsInto(l.specs, []DirectPiModelSpec{targetSpec})
@@ -1437,7 +1479,7 @@ func (l *Library) finishRefreshLocked(
 				syncProfile()
 			}
 		}
-		l.reconcilePrefixWarmups(&snapshot)
+		l.reconcilePrefixWarmups(&snapshot, startStopGen)
 	} else {
 		l.cancelAllProbes()
 		l.cancelAllPrefixWarmups()
@@ -1728,6 +1770,7 @@ func (l *Library) markModelsUnloaded(unloadedIDs map[string]struct{}) {
 	unloadedProviders := make(map[string]struct{}, len(unloadedIDs))
 	unloadedPiModels := make(map[string]struct{}, len(unloadedIDs))
 	for id := range unloadedIDs {
+		delete(l.piInstances, id)
 		l.evictThinkingControlsForModelLocked(id)
 		if pid := localPiProviderID(id); pid != "" {
 			unloadedProviders[pid] = struct{}{}
@@ -2654,6 +2697,7 @@ func (l *Library) superviseJob(action Action, events <-chan libraryEvent, ended 
 	if action.Name == ActionLoad {
 		l.evictThinkingControlsForModelLocked(action.Model)
 		if final != nil && final.Event == "result" {
+			delete(l.piInstances, action.Model)
 			l.touchActivityLocked(action.Model)
 		}
 	}
@@ -3645,6 +3689,7 @@ func (l *Library) AcquireUse(piModel string) func() {
 			l.mu.Lock()
 		}
 	}
+	var preemptCancels []context.CancelFunc
 	for _, id := range ids {
 		act := l.activity[id]
 		if act == nil {
@@ -3652,8 +3697,12 @@ func (l *Library) AcquireUse(piModel string) func() {
 			l.activity[id] = act
 		}
 		act.activeLeases++
+		preemptCancels = append(preemptCancels, l.takeIdlePreemptLocked(id)...)
 	}
 	l.mu.Unlock()
+	for _, cancel := range preemptCancels {
+		cancel()
+	}
 	if len(ids) == 0 {
 		return func() {}
 	}
@@ -3673,6 +3722,7 @@ func (l *Library) AcquireUse(piModel string) func() {
 				}
 				if current.activeLeases == 0 {
 					current.lastUsedAt = l.now()
+					l.broadcastLeaseIdleLocked()
 					if pending, ok := l.pendingEngineUpgrades[id]; ok && !l.closed && l.stoppingCount == 0 {
 						delete(l.pendingEngineUpgrades, id)
 						if launch := l.prepareDeferredEngineUpgradeLocked(id, pending); launch != nil {
@@ -3833,11 +3883,10 @@ func (l *Library) ManagedPiDirFor(piModel string) string {
 	return ""
 }
 
-// SupportsNativeJSONSchema reports whether piModel names a known local library
-// model backed by llama.cpp, whose server enforces response_format json_schema
-// via GBNF grammar decoding without mutating the prompt prefix.
-func (l *Library) SupportsNativeJSONSchema(piModel string) bool {
-	if piModel == "" {
+// SupportsNativeJSONSchema reports whether llama.cpp or the loaded PolyStrata
+// deployment enforces JSON Schema and, when requested, streams unbuffered output.
+func (l *Library) SupportsNativeJSONSchema(piModel string, streaming bool) bool {
+	if l == nil || piModel == "" {
 		return false
 	}
 	l.mu.Lock()
@@ -3846,7 +3895,26 @@ func (l *Library) SupportsNativeJSONSchema(piModel string) bool {
 		return false
 	}
 	row := l.rowLocked(func(model wire.LocalModel) bool { return sameLocalPiModel(model.PiModel, piModel) })
-	return row != nil && row.Engine == "llama.cpp"
+	if row == nil {
+		return false
+	}
+	if row.Engine == "llama.cpp" {
+		return true
+	}
+	if !isPolyStrataEngine(normalizeEngineName(row.Engine)) || row.State != "loaded" || row.Endpoint == nil {
+		return false
+	}
+	baseURL, ok := parseLoopbackBaseURL(row.Endpoint.BaseURL)
+	if !ok {
+		return false
+	}
+	result, cached := l.polySlots[row.ID]
+	if !cached || !polySlotMatchesRow(result, l.current.ToolVersion, *row, baseURL) {
+		return false
+	}
+	st := result.status
+	return st.hasStructuredOutput && st.constrainedDecoding &&
+		(!streaming || (st.streamBuffered != nil && !*st.streamBuffered))
 }
 
 func normalizeModelTelemetryEngine(raw string) string {
@@ -3945,11 +4013,21 @@ func (l *Library) syncLoadedActivityLocked(snapshot wire.LocalModelsSnapshot) {
 			continue
 		}
 		loaded[model.ID] = struct{}{}
+		if model.Endpoint != nil {
+			l.observePiModelLocked(model.ID, model.PiModel, model.Endpoint.BaseURL)
+		} else {
+			delete(l.piInstances, model.ID)
+		}
 		act := l.activity[model.ID]
 		if act == nil {
 			l.activity[model.ID] = &modelActivity{lastUsedAt: now}
 		} else if act.lastUsedAt.IsZero() && act.activeLeases == 0 {
 			act.lastUsedAt = now
+		}
+	}
+	for id := range l.piInstances {
+		if _, stillLoaded := loaded[id]; !stillLoaded {
+			delete(l.piInstances, id)
 		}
 	}
 	for id, act := range l.activity {

@@ -11,6 +11,29 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const claimWebSearchNoticeThrottle = `-- name: ClaimWebSearchNoticeThrottle :one
+INSERT INTO web_search_notice_throttles (tenant_id,human_actor_id,notice_kind,last_posted_at)
+VALUES ($1::text,$2::text,$3::text,now())
+ON CONFLICT (tenant_id,human_actor_id,notice_kind) DO UPDATE SET last_posted_at=now()
+WHERE web_search_notice_throttles.last_posted_at <= now() - interval '24 hours'
+RETURNING last_posted_at
+`
+
+type ClaimWebSearchNoticeThrottleParams struct {
+	TenantID     string `json:"tenant_id"`
+	HumanActorID string `json:"human_actor_id"`
+	NoticeKind   string `json:"notice_kind"`
+}
+
+// Atomically claims one 24-hour slot for a lightweight Room search tip notice;
+// returns no rows when a notice of this kind was already posted within 24 hours.
+func (q *Queries) ClaimWebSearchNoticeThrottle(ctx context.Context, arg ClaimWebSearchNoticeThrottleParams) (pgtype.Timestamptz, error) {
+	row := q.db.QueryRow(ctx, claimWebSearchNoticeThrottle, arg.TenantID, arg.HumanActorID, arg.NoticeKind)
+	var last_posted_at pgtype.Timestamptz
+	err := row.Scan(&last_posted_at)
+	return last_posted_at, err
+}
+
 const clearWebSearchDefaultBackend = `-- name: ClearWebSearchDefaultBackend :exec
 UPDATE web_search_settings SET default_backend=NULL,updated_at=now()
 WHERE default_backend=$1::text
@@ -32,15 +55,114 @@ func (q *Queries) DeleteWebSearchKey(ctx context.Context, backend string) error 
 	return err
 }
 
-const getWebSearchDefaultBackend = `-- name: GetWebSearchDefaultBackend :one
-SELECT COALESCE(default_backend,'')::text AS default_backend FROM web_search_settings WHERE singleton
+const getWebLocalSearchPreference = `-- name: GetWebLocalSearchPreference :one
+SELECT enabled,sources,free_sources,result_limit
+FROM web_local_search_preferences
+WHERE tenant_id=$1::text AND human_actor_id=$2::text
 `
 
-func (q *Queries) GetWebSearchDefaultBackend(ctx context.Context) (string, error) {
-	row := q.db.QueryRow(ctx, getWebSearchDefaultBackend)
-	var default_backend string
-	err := row.Scan(&default_backend)
-	return default_backend, err
+type GetWebLocalSearchPreferenceParams struct {
+	TenantID     string `json:"tenant_id"`
+	HumanActorID string `json:"human_actor_id"`
+}
+
+type GetWebLocalSearchPreferenceRow struct {
+	Enabled     bool     `json:"enabled"`
+	Sources     []string `json:"sources"`
+	FreeSources []string `json:"free_sources"`
+	ResultLimit int32    `json:"result_limit"`
+}
+
+func (q *Queries) GetWebLocalSearchPreference(ctx context.Context, arg GetWebLocalSearchPreferenceParams) (GetWebLocalSearchPreferenceRow, error) {
+	row := q.db.QueryRow(ctx, getWebLocalSearchPreference, arg.TenantID, arg.HumanActorID)
+	var i GetWebLocalSearchPreferenceRow
+	err := row.Scan(
+		&i.Enabled,
+		&i.Sources,
+		&i.FreeSources,
+		&i.ResultLimit,
+	)
+	return i, err
+}
+
+const getWebLocalSearchPreferenceForUpdate = `-- name: GetWebLocalSearchPreferenceForUpdate :one
+SELECT enabled,sources,free_sources,result_limit
+FROM web_local_search_preferences
+WHERE tenant_id=$1::text AND human_actor_id=$2::text
+FOR UPDATE
+`
+
+type GetWebLocalSearchPreferenceForUpdateParams struct {
+	TenantID     string `json:"tenant_id"`
+	HumanActorID string `json:"human_actor_id"`
+}
+
+type GetWebLocalSearchPreferenceForUpdateRow struct {
+	Enabled     bool     `json:"enabled"`
+	Sources     []string `json:"sources"`
+	FreeSources []string `json:"free_sources"`
+	ResultLimit int32    `json:"result_limit"`
+}
+
+func (q *Queries) GetWebLocalSearchPreferenceForUpdate(ctx context.Context, arg GetWebLocalSearchPreferenceForUpdateParams) (GetWebLocalSearchPreferenceForUpdateRow, error) {
+	row := q.db.QueryRow(ctx, getWebLocalSearchPreferenceForUpdate, arg.TenantID, arg.HumanActorID)
+	var i GetWebLocalSearchPreferenceForUpdateRow
+	err := row.Scan(
+		&i.Enabled,
+		&i.Sources,
+		&i.FreeSources,
+		&i.ResultLimit,
+	)
+	return i, err
+}
+
+const getWebSearchSettings = `-- name: GetWebSearchSettings :one
+SELECT COALESCE(default_backend,'')::text AS default_backend, allow_provider_open
+FROM web_search_settings WHERE singleton
+`
+
+type GetWebSearchSettingsRow struct {
+	DefaultBackend    string `json:"default_backend"`
+	AllowProviderOpen bool   `json:"allow_provider_open"`
+}
+
+func (q *Queries) GetWebSearchSettings(ctx context.Context) (GetWebSearchSettingsRow, error) {
+	row := q.db.QueryRow(ctx, getWebSearchSettings)
+	var i GetWebSearchSettingsRow
+	err := row.Scan(&i.DefaultBackend, &i.AllowProviderOpen)
+	return i, err
+}
+
+const listHumanActorsByAccount = `-- name: ListHumanActorsByAccount :many
+SELECT id,tenant_id
+FROM actors
+WHERE account_id=$1::text AND kind='human'
+ORDER BY created_at ASC,id ASC
+`
+
+type ListHumanActorsByAccountRow struct {
+	ID       string `json:"id"`
+	TenantID string `json:"tenant_id"`
+}
+
+func (q *Queries) ListHumanActorsByAccount(ctx context.Context, accountID string) ([]ListHumanActorsByAccountRow, error) {
+	rows, err := q.db.Query(ctx, listHumanActorsByAccount, accountID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListHumanActorsByAccountRow{}
+	for rows.Next() {
+		var i ListHumanActorsByAccountRow
+		if err := rows.Scan(&i.ID, &i.TenantID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listWebSearchKeys = `-- name: ListWebSearchKeys :many
@@ -137,6 +259,17 @@ func (q *Queries) RecordWebSearchKeyAnswer(ctx context.Context, arg RecordWebSea
 	return err
 }
 
+const setWebSearchAllowProviderOpen = `-- name: SetWebSearchAllowProviderOpen :exec
+INSERT INTO web_search_settings (singleton,allow_provider_open)
+VALUES (true,$1::boolean)
+ON CONFLICT (singleton) DO UPDATE SET allow_provider_open=excluded.allow_provider_open,updated_at=now()
+`
+
+func (q *Queries) SetWebSearchAllowProviderOpen(ctx context.Context, allowProviderOpen bool) error {
+	_, err := q.db.Exec(ctx, setWebSearchAllowProviderOpen, allowProviderOpen)
+	return err
+}
+
 const setWebSearchDefaultBackend = `-- name: SetWebSearchDefaultBackend :exec
 INSERT INTO web_search_settings (singleton,default_backend)
 VALUES (true,$1::text)
@@ -145,6 +278,45 @@ ON CONFLICT (singleton) DO UPDATE SET default_backend=excluded.default_backend,u
 
 func (q *Queries) SetWebSearchDefaultBackend(ctx context.Context, defaultBackend pgtype.Text) error {
 	_, err := q.db.Exec(ctx, setWebSearchDefaultBackend, defaultBackend)
+	return err
+}
+
+const upsertWebLocalSearchPreference = `-- name: UpsertWebLocalSearchPreference :exec
+INSERT INTO web_local_search_preferences (tenant_id,human_actor_id,enabled,sources,free_sources,result_limit)
+VALUES (
+  $1::text,
+  $2::text,
+  $3::boolean,
+  $4::text[],
+  $5::text[],
+  $6::integer
+)
+ON CONFLICT (tenant_id,human_actor_id) DO UPDATE SET
+  enabled=excluded.enabled,
+  sources=excluded.sources,
+  free_sources=excluded.free_sources,
+  result_limit=excluded.result_limit,
+  updated_at=now()
+`
+
+type UpsertWebLocalSearchPreferenceParams struct {
+	TenantID     string   `json:"tenant_id"`
+	HumanActorID string   `json:"human_actor_id"`
+	Enabled      bool     `json:"enabled"`
+	Sources      []string `json:"sources"`
+	FreeSources  []string `json:"free_sources"`
+	ResultLimit  int32    `json:"result_limit"`
+}
+
+func (q *Queries) UpsertWebLocalSearchPreference(ctx context.Context, arg UpsertWebLocalSearchPreferenceParams) error {
+	_, err := q.db.Exec(ctx, upsertWebLocalSearchPreference,
+		arg.TenantID,
+		arg.HumanActorID,
+		arg.Enabled,
+		arg.Sources,
+		arg.FreeSources,
+		arg.ResultLimit,
+	)
 	return err
 }
 

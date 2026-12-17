@@ -1,12 +1,16 @@
 package app
 
 import (
+	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
+	"github.com/simplexai-labs/linger/apps/teamhub/internal/agentauth"
+	idgen "github.com/simplexai-labs/linger/apps/teamhub/internal/ids"
 	"github.com/simplexai-labs/linger/apps/teamhub/internal/typedcard"
 	"github.com/simplexai-labs/linger/apps/teamhub/internal/websearch"
 	api "github.com/simplexai-labs/linger/contracts-go/teamhubagentapi"
@@ -16,27 +20,27 @@ import (
 const webSearchAction = "web_search"
 
 // authorizeWebSearch decodes a web search command and authorizes its Agent.
-func (a *App) authorizeWebSearch(c *gin.Context, input any, optional bool) (string, bool) {
+func (a *App) authorizeWebSearch(c *gin.Context, input any, optional bool) (string, agentauth.Authorization, bool) {
 	token, ok := a.agentCommandBearer(c)
 	if !ok {
-		return "", false
+		return "", agentauth.Authorization{}, false
 	}
 	body, err := io.ReadAll(http.MaxBytesReader(c.Writer, c.Request.Body, 16<<10))
 	if err != nil || !(optional && len(body) == 0) && decodeStrictJSONBytes(body, input) != nil {
 		a.writeAgentAPIError(c, http.StatusBadRequest, api.AgentApiErrorCodeInvalidInput, "Invalid web search request")
-		return "", false
+		return "", agentauth.Authorization{}, false
 	}
-	_, err = a.agentAuth.Authorize(c.Request.Context(), token, webSearchAction)
+	auth, err := a.agentAuth.Authorize(c.Request.Context(), token, webSearchAction)
 	if a.writeAgentAuthError(c, "authorize web search", err) {
-		return "", false
+		return "", agentauth.Authorization{}, false
 	}
 	c.Header("Cache-Control", "no-store")
-	return token, true
+	return token, auth, true
 }
 
 func (a *App) searchAgentWeb(c *gin.Context) {
 	var input api.WebSearchRequest
-	token, ok := a.authorizeWebSearch(c, &input, false)
+	token, auth, ok := a.authorizeWebSearch(c, &input, false)
 	if !ok {
 		return
 	}
@@ -57,29 +61,48 @@ func (a *App) searchAgentWeb(c *gin.Context) {
 	if input.Sites != nil {
 		request.Sites = *input.Sites
 	}
-	a.runAgentWebRequest(c, token, request)
+	clientFallbackReceipt := input.ClientFallbackReceipt != nil && *input.ClientFallbackReceipt
+	a.runAgentWebRequest(c, token, auth, request, clientFallbackReceipt)
 }
 
 func (a *App) openAgentWebPage(c *gin.Context) {
 	var input api.WebOpenRequest
-	token, ok := a.authorizeWebSearch(c, &input, false)
+	token, auth, ok := a.authorizeWebSearch(c, &input, false)
 	if !ok {
 		return
 	}
-	a.runAgentWebRequest(c, token, websearch.Request{Command: websearch.CommandOpen, Backend: websearch.Backend(input.Backend), URL: input.Url})
+	a.runAgentWebRequest(c, token, auth, websearch.Request{Command: websearch.CommandOpen, Backend: websearch.Backend(input.Backend), URL: input.Url}, false)
 }
 
-// runAgentWebRequest runs one search or page open. A missing or refused key,
-// or the end of the keyless trial, posts (or reuses) the card asking the
-// Agent's Human for a key, storing the request so a key added from the card
-// replays it.
-func (a *App) runAgentWebRequest(c *gin.Context, token string, request websearch.Request) {
-	request, err := websearch.Normalize(request)
+// runAgentWebRequest runs one search or page open. Named backends keep
+// blocking key cards without fallback. Default searches (no named backend)
+// never return 409 search_key_requested: they attach the sponsor Human's
+// local_search preferences in details and return local_search_disabled when
+// disabled, or 503/402 with details.next=["browser_search"]. Newer CLIs set
+// client_fallback_receipt=true and report a lightweight Room notice only after
+// local fallback search succeeds; legacy CLIs keep the non-blocking tip card.
+func (a *App) runAgentWebRequest(c *gin.Context, token string, auth agentauth.Authorization, request websearch.Request, clientFallbackReceipt bool) {
+	normalized, err := websearch.Normalize(request)
+	if errors.Is(err, websearch.ErrDeprecatedBackend) {
+		next := []api.AgentApiErrorDetailsNext{api.AgentApiErrorDetailsNextBrowserSearch}
+		if request.Command == websearch.CommandOpen {
+			next = []api.AgentApiErrorDetailsNext{api.AgentApiErrorDetailsNextBrowserOpen}
+		}
+		a.writeAgentAPIErrorWithDetails(
+			c,
+			http.StatusBadRequest,
+			api.AgentApiErrorCodeInvalidInput,
+			fmt.Sprintf("%s web search backend has been removed. Omit --backend to use a connected search provider.", websearch.DisplayName(request.Backend)),
+			&api.AgentApiErrorDetails{Backend: stringRef(string(request.Backend)), Next: &next},
+		)
+		return
+	}
 	if err != nil {
 		a.writeAgentAPIError(c, http.StatusBadRequest, api.AgentApiErrorCodeInvalidInput, "Invalid web search request")
 		return
 	}
-	outcome, err := a.webSearch.Run(c.Request.Context(), request)
+	defaultSearchPath := normalized.Command == websearch.CommandSearch && normalized.Backend == ""
+	outcome, err := a.webSearch.Run(c.Request.Context(), normalized)
 	var failure *websearch.Failure
 	switch {
 	case err == nil && outcome.Page != nil:
@@ -89,12 +112,14 @@ func (a *App) runAgentWebRequest(c *gin.Context, token string, request websearch
 		if results == nil {
 			results = []websearch.Result{}
 		}
-		c.JSON(http.StatusOK, gin.H{"results": results})
+		c.JSON(http.StatusOK, gin.H{"results": results, "backend": string(outcome.Backend)})
 	case !errors.As(err, &failure):
 		a.logger.Error("web_search.request_failed", "request_id", c.GetString("request_id"), "error_type", fmt.Sprintf("%T", err))
 		a.writeAgentAPIError(c, http.StatusInternalServerError, api.AgentApiErrorCodeInternalError, "Web search could not complete the request")
+	case defaultSearchPath:
+		a.writeDefaultSearchFailure(c, auth, failure, clientFallbackReceipt)
 	case failure.KeyFailure():
-		a.requestSearchKey(c, token, failure, &request)
+		a.requestSearchKey(c, token, failure, &normalized)
 	default:
 		code, status := webSearchFailureStatus(failure)
 		details := &api.AgentApiErrorDetails{Backend: stringRef(string(failure.Backend))}
@@ -110,6 +135,117 @@ func (a *App) runAgentWebRequest(c *gin.Context, token string, request websearch
 		}
 		a.writeAgentAPIErrorWithDetails(c, status, code, webSearchFailureMessage(failure), details)
 	}
+}
+
+func (a *App) writeDefaultSearchFailure(c *gin.Context, auth agentauth.Authorization, failure *websearch.Failure, clientFallbackReceipt bool) {
+	localCfg, err := a.typedCards.GetWebLocalSearchConfig(c.Request.Context(), auth.TenantID, auth.SponsorActorID)
+	if err != nil {
+		a.logger.Warn("web_search.load_local_config_failed", "request_id", c.GetString("request_id"), "error", err.Error())
+		localCfg = websearch.DefaultLocalSearchConfig()
+	}
+	apiLocalCfg := toAgentAPILocalSearchConfig(localCfg)
+	details := &api.AgentApiErrorDetails{LocalSearch: &apiLocalCfg}
+	if localCfg.Enabled {
+		next := []api.AgentApiErrorDetailsNext{api.AgentApiErrorDetailsNextBrowserSearch}
+		details.Next = &next
+	}
+	if failure.Backend != "" {
+		details.Backend = stringRef(string(failure.Backend))
+	}
+	if len(failure.Ready) > 0 {
+		ready := make([]string, len(failure.Ready))
+		for i, b := range failure.Ready {
+			ready[i] = string(b)
+		}
+		details.ReadyBackends = &ready
+	}
+	if seconds := int(failure.RetryAfter.Seconds()); seconds > 0 {
+		details.RetryAfterSeconds = &seconds
+	}
+	switch failure.Code {
+	case websearch.CodeKeyRequired, websearch.CodeKeyRejected:
+		if !localCfg.Enabled {
+			a.writeAgentAPIErrorWithDetails(
+				c,
+				http.StatusServiceUnavailable,
+				api.AgentApiErrorCodeLocalSearchDisabled,
+				"No web search API key succeeded and local search fallback is disabled in Web search settings.",
+				details,
+			)
+			return
+		}
+		details.Backend = nil
+		if !clientFallbackReceipt && a.maybePostSearchTipCard(c.Request.Context(), auth, typedcard.SearchKeyReasonSetupTip, websearch.Exa) {
+			posted := true
+			details.TipPosted = &posted
+		}
+		a.writeAgentAPIErrorWithDetails(
+			c,
+			http.StatusServiceUnavailable,
+			api.AgentApiErrorCodeDependencyUnavailable,
+			"No web search API key is configured. Add a provider API key in Connectors -> Web search.",
+			details,
+		)
+	case websearch.CodeQuotaExhausted:
+		tipBackend := failure.Backend
+		if !websearch.KeyBackend(tipBackend) {
+			tipBackend = websearch.Exa
+		}
+		if !clientFallbackReceipt && a.maybePostSearchTipCard(c.Request.Context(), auth, typedcard.SearchKeyReasonQuotaTip, tipBackend) {
+			posted := true
+			details.TipPosted = &posted
+		}
+		a.writeAgentAPIErrorWithDetails(c, http.StatusPaymentRequired, api.AgentApiErrorCodeSearchQuotaExhausted, webSearchFailureMessage(failure), details)
+	default:
+		code, status := webSearchFailureStatus(failure)
+		a.writeAgentAPIErrorWithDetails(c, status, code, webSearchFailureMessage(failure), details)
+	}
+}
+
+const (
+	searchKeySetupTipPrompt = "Add a web search API key for faster, cleaner results; Exa ($10/mo free, no card) or Tavily (1,000 credits/mo free) is suggested."
+	searchKeyQuotaTipPrompt = "%s search quota is used up. Add another web search API key or top up your account (optional)."
+)
+
+// maybePostSearchTipCard posts a non-waking setup_tip or quota_tip search_key
+// card for the Agent's Human at most once per 24 hours. Any refusal or failure
+// is ignored so it never breaks or delays a search response.
+func (a *App) maybePostSearchTipCard(ctx context.Context, auth agentauth.Authorization, reason string, backend websearch.Backend) bool {
+	if a.webSearch == nil || !a.webSearch.CanSaveKeys() || a.typedCards == nil || auth.Principal == nil || auth.SponsorActorID == "" {
+		return false
+	}
+	roomID := auth.RoomID
+	var err error
+	if auth.ParticipantTaskID != "" {
+		roomID, err = a.sponsorConfirmationRoom(ctx, auth)
+	} else if roomID == "" && auth.Target.Kind == "" {
+		roomID, err = a.collaboration.CurrentDirectRoom(ctx, auth.TenantID, auth.SponsorActorID, auth.AgentActorID)
+	}
+	if err != nil || roomID == "" {
+		return false
+	}
+	prompt := searchKeySetupTipPrompt
+	if reason == typedcard.SearchKeyReasonQuotaTip {
+		prompt = fmt.Sprintf(searchKeyQuotaTipPrompt, websearch.DisplayName(backend))
+	}
+	decision := &typedcard.SearchKeyDecision{
+		Prompt:    prompt,
+		Backend:   string(backend),
+		Suggested: reason == typedcard.SearchKeyReasonSetupTip,
+		Reason:    reason,
+	}
+	digest := sha256.Sum256([]byte(roomID + "\x00" + auth.AgentActorID + "\x00" + reason + "\x00" + decision.Prompt))
+	key := "search-key-tip-" + idgen.New("request")
+	result, err := a.typedCards.CreateDecision(ctx, roomID, auth.AgentID, key, digest[:], typedcard.DecisionCommand{
+		Principal:      auth.Principal,
+		DeciderActorID: auth.SponsorActorID,
+		SearchKey:      decision,
+	})
+	if err != nil {
+		a.logger.Debug("web_search.tip_skipped", "reason", reason, "error", err.Error())
+		return false
+	}
+	return !result.Replay && result.MessageID != ""
 }
 
 // webSearchFailureStatus maps a call that failed other than on its key to
@@ -147,7 +283,7 @@ func webSearchFailureMessage(failure *websearch.Failure) string {
 
 // searchKeyReasons names a key failure on the card.
 var searchKeyReasons = map[websearch.Code]string{
-	websearch.CodeKeyRequired: "missing", websearch.CodeKeyRejected: "rejected", websearch.CodeFreeLimit: "free_limit",
+	websearch.CodeKeyRequired: "missing", websearch.CodeKeyRejected: "rejected",
 }
 
 // postSearchKeyCard posts, or reuses, the card asking the Agent's Human for a
@@ -192,8 +328,6 @@ func searchKeyRequestedMessage(failure *websearch.Failure) string {
 	name := websearch.DisplayName(failure.Backend)
 	wait := "a card asking for it is in the chat. End your turn: the card's result wakes you with the results or what to run next. If the user declines, don't retry."
 	switch failure.Code {
-	case websearch.CodeFreeLimit:
-		return "The free web search trial is used up. Waiting for the user to add a web search API key; " + wait
 	case websearch.CodeKeyRejected:
 		return fmt.Sprintf("Waiting for the user to replace the %s API key, which %s no longer accepts; %s", name, name, wait)
 	default:
@@ -205,10 +339,6 @@ func searchKeyRequestedMessage(failure *websearch.Failure) string {
 func searchKeyPrompt(failure *websearch.Failure) string {
 	name := websearch.DisplayName(failure.Backend)
 	switch {
-	case failure.Code == websearch.CodeFreeLimit && failure.Suggested:
-		return fmt.Sprintf("The free web search trial is used up. Please add a web search API key so I can keep searching; %s is suggested.", name)
-	case failure.Code == websearch.CodeFreeLimit:
-		return fmt.Sprintf("The free %s trial is used up. Please add a %s API key so I can keep searching.", name, name)
 	case failure.Code == websearch.CodeKeyRejected:
 		return fmt.Sprintf("%s refused the saved API key. Please add a new key so I can search the web.", name)
 	default:
@@ -218,14 +348,27 @@ func searchKeyPrompt(failure *websearch.Failure) string {
 
 func (a *App) listAgentWebBackends(c *gin.Context) {
 	var input api.WebBackendsQuery
-	if _, ok := a.authorizeWebSearch(c, &input, true); !ok {
+	_, auth, ok := a.authorizeWebSearch(c, &input, true)
+	if !ok {
 		return
 	}
-	list, err := a.webSearch.List(c.Request.Context(), true)
+	if input.Backend != nil && websearch.DeprecatedBackend(websearch.Backend(*input.Backend)) {
+		next := []api.AgentApiErrorDetailsNext{api.AgentApiErrorDetailsNextBrowserSearch}
+		a.writeAgentAPIErrorWithDetails(c, http.StatusBadRequest, api.AgentApiErrorCodeInvalidInput, "This web search backend has been removed",
+			&api.AgentApiErrorDetails{Backend: stringRef(string(*input.Backend)), Next: &next})
+		return
+	}
+	includeQuota := input.IncludeQuota == nil || *input.IncludeQuota
+	list, err := a.webSearch.List(c.Request.Context(), includeQuota)
 	if err != nil {
 		a.logger.Error("web_search.list_failed", "request_id", c.GetString("request_id"), "error_type", fmt.Sprintf("%T", err))
 		a.writeAgentAPIError(c, http.StatusInternalServerError, api.AgentApiErrorCodeInternalError, "Web search backends could not be listed")
 		return
+	}
+	if localCfg, err := a.typedCards.GetWebLocalSearchConfig(c.Request.Context(), auth.TenantID, auth.SponsorActorID); err == nil {
+		list.LocalSearch = &localCfg
+	} else {
+		a.logger.Warn("web_search.load_local_config_failed", "request_id", c.GetString("request_id"), "error", err.Error())
 	}
 	if input.Backend != nil {
 		kept := []websearch.BackendView{}
@@ -247,11 +390,17 @@ func (a *App) listAgentWebBackends(c *gin.Context) {
 // otherwise posts the card asking the Human for its key.
 func (a *App) connectAgentWebBackend(c *gin.Context) {
 	var input api.WebConnectRequest
-	token, ok := a.authorizeWebSearch(c, &input, false)
+	token, _, ok := a.authorizeWebSearch(c, &input, false)
 	if !ok {
 		return
 	}
 	backend := websearch.Backend(input.Backend)
+	if websearch.DeprecatedBackend(backend) {
+		next := []api.AgentApiErrorDetailsNext{api.AgentApiErrorDetailsNextBrowserSearch}
+		a.writeAgentAPIErrorWithDetails(c, http.StatusBadRequest, api.AgentApiErrorCodeInvalidInput, "This web search backend has been removed",
+			&api.AgentApiErrorDetails{Backend: stringRef(string(backend)), Next: &next})
+		return
+	}
 	if !websearch.KeyBackend(backend) {
 		a.writeAgentAPIError(c, http.StatusBadRequest, api.AgentApiErrorCodeInvalidInput, "Unknown web search backend")
 		return
@@ -272,6 +421,295 @@ func (a *App) connectAgentWebBackend(c *gin.Context) {
 	}
 	if roomID, card, ok := a.postSearchKeyCard(c, token, failure, nil); ok {
 		c.JSON(http.StatusOK, gin.H{"status": "connection_requested", "room_id": roomID, "message_id": card.MessageID, "interaction_id": card.DecisionID})
+	}
+}
+
+// checkAgentWebSiteAuthorization checks whether the Agent holds an active
+// signed-in browsing grant from its Human for the URL's registrable domain.
+// When unauthorized and request_if_missing is true (default), it posts or
+// reuses a blocking web_site_auth card and answers 409 login_site_requested.
+func (a *App) checkAgentWebSiteAuthorization(c *gin.Context) {
+	var input api.WebSiteAuthCheckRequest
+	token, auth, ok := a.authorizeWebSearch(c, &input, false)
+	if !ok {
+		return
+	}
+	siteDomain, err := typedcard.NormalizeSiteDomain(input.Url)
+	if err != nil {
+		a.writeAgentAPIError(c, http.StatusBadRequest, api.AgentApiErrorCodeInvalidInput, "URL must be a public http or https address with a registrable domain")
+		return
+	}
+	if auth.SponsorActorID == "" {
+		a.writeAgentAPIError(c, http.StatusForbidden, api.AgentApiErrorCodeForbidden, "Signed-in site authorization requires a Human sponsor")
+		return
+	}
+	grant, found, err := a.typedCards.CheckWebSiteAuthorization(c.Request.Context(), auth.TenantID, auth.SponsorActorID, auth.AgentActorID, siteDomain)
+	if err != nil {
+		a.logger.Error("web_search.site_auth_check_failed", "request_id", c.GetString("request_id"), "error_type", fmt.Sprintf("%T", err))
+		a.writeAgentAPIError(c, http.StatusInternalServerError, api.AgentApiErrorCodeInternalError, "Could not check website authorization")
+		return
+	}
+	if found {
+		scope := api.WebSiteAuthScope(grant.Scope)
+		c.JSON(http.StatusOK, api.WebSiteAuthCheckResponse{
+			Authorized: true,
+			SiteDomain: grant.SiteDomain,
+			Scope:      &scope,
+			ExpiresAt:  grant.ExpiresAt,
+			GrantId:    &grant.ID,
+			TenantId:   &auth.TenantID,
+			AgentId:    &auth.AgentID,
+		})
+		return
+	}
+	if input.RequestIfMissing != nil && !*input.RequestIfMissing {
+		c.JSON(http.StatusOK, api.WebSiteAuthCheckResponse{
+			Authorized: false,
+			SiteDomain: siteDomain,
+			TenantId:   &auth.TenantID,
+			AgentId:    &auth.AgentID,
+		})
+		return
+	}
+	prompt := fmt.Sprintf("Allow me to read %s using your signed-in local browser?", siteDomain)
+	roomID, card, ok := a.postConnectorCard(c, token, webSearchAction, prompt, typedcard.DecisionCommand{
+		WebSiteAuth: &typedcard.WebSiteAuthDecision{
+			Prompt:     prompt,
+			SiteDomain: siteDomain,
+			URL:        input.Url,
+		},
+	})
+	if !ok {
+		return
+	}
+	a.writeAgentAPIErrorWithDetails(
+		c,
+		http.StatusConflict,
+		api.AgentApiErrorCodeLoginSiteRequested,
+		fmt.Sprintf("Waiting for the user to authorize signed-in browser access to %s; a card asking for permission is in the chat. End your turn and wait for the decision.", siteDomain),
+		&api.AgentApiErrorDetails{
+			SiteDomain:    &siteDomain,
+			RoomId:        &roomID,
+			MessageId:     &card.MessageID,
+			InteractionId: &card.DecisionID,
+		},
+	)
+}
+
+// recordAgentWebSiteReceipt records a non-waking Room receipt summarizing
+// signed-in local browser reads on one site during the current Run.
+func (a *App) recordAgentWebSiteReceipt(c *gin.Context) {
+	var input api.WebSiteReceiptRequest
+	_, auth, ok := a.authorizeWebSearch(c, &input, false)
+	if !ok {
+		return
+	}
+	siteDomain, err := typedcard.NormalizeSiteDomain(input.SiteDomain)
+	if err != nil {
+		a.writeAgentAPIError(c, http.StatusBadRequest, api.AgentApiErrorCodeInvalidInput, "Invalid site domain")
+		return
+	}
+	increment := 1
+	if input.PagesIncrement != nil {
+		increment = *input.PagesIncrement
+	}
+	if increment < 1 || increment > 20 {
+		a.writeAgentAPIError(c, http.StatusBadRequest, api.AgentApiErrorCodeInvalidInput, "pages_increment must be between 1 and 20")
+		return
+	}
+	roomID := auth.RoomID
+	if auth.ParticipantTaskID != "" {
+		roomID, err = a.sponsorConfirmationRoom(c.Request.Context(), auth)
+	} else if roomID == "" && auth.Target.Kind == "" && auth.SponsorActorID != "" {
+		roomID, err = a.collaboration.CurrentDirectRoom(c.Request.Context(), auth.TenantID, auth.SponsorActorID, auth.AgentActorID)
+	}
+	if err != nil || roomID == "" {
+		a.writeAgentAPIError(c, http.StatusForbidden, api.AgentApiErrorCodeForbidden, "Run this command from an eligible Room or Task chat to record a site access receipt")
+		return
+	}
+	runKey := ""
+	if input.RunId != nil {
+		runKey = *input.RunId
+	}
+	receipt, err := a.typedCards.RecordWebSiteAccessReceipt(c.Request.Context(), auth.TenantID, roomID, auth.AgentActorID, runKey, siteDomain, increment)
+	if errors.Is(err, typedcard.ErrInvalid) {
+		a.writeAgentAPIError(c, http.StatusBadRequest, api.AgentApiErrorCodeInvalidInput, "Invalid site access receipt")
+		return
+	}
+	if errors.Is(err, typedcard.ErrForbidden) {
+		a.writeAgentAPIError(c, http.StatusForbidden, api.AgentApiErrorCodeForbidden, "Cannot record site access receipt for this Agent")
+		return
+	}
+	if err != nil {
+		a.logger.Error("web_search.site_receipt_failed", "request_id", c.GetString("request_id"), "error_type", fmt.Sprintf("%T", err))
+		a.writeAgentAPIError(c, http.StatusInternalServerError, api.AgentApiErrorCodeInternalError, "Could not record website access receipt")
+		return
+	}
+	resp := api.WebSiteReceiptResponse{
+		SiteDomain: receipt.SiteDomain,
+		PageCount:  receipt.PageCount,
+	}
+	if receipt.MessageID != "" {
+		resp.MessageId = &receipt.MessageID
+	}
+	c.JSON(http.StatusOK, resp)
+}
+
+// configureAgentWebLocalSearch reads or updates the sponsor Human's per-tenant
+// local search preferences. Any mutation requires a live direct-chat Run
+// initiated by that Human so untrusted web content or background turns cannot
+// disable or alter local search settings.
+func (a *App) configureAgentWebLocalSearch(c *gin.Context) {
+	var input api.UpdateWebLocalSearchConfigRequest
+	_, auth, ok := a.authorizeWebSearch(c, &input, true)
+	if !ok {
+		return
+	}
+	ctx := c.Request.Context()
+	patch := localSearchPatchFromAgentRequest(input)
+	if patch.Empty() {
+		cfg, err := a.typedCards.GetWebLocalSearchConfig(ctx, auth.TenantID, auth.SponsorActorID)
+		if err != nil {
+			a.logger.Error("web_search.load_local_config_failed", "request_id", c.GetString("request_id"), "error_type", fmt.Sprintf("%T", err))
+			a.writeAgentAPIError(c, http.StatusInternalServerError, api.AgentApiErrorCodeInternalError, "Could not read local search configuration")
+			return
+		}
+		c.JSON(http.StatusOK, toAgentAPILocalSearchConfig(cfg))
+		return
+	}
+	if auth.SponsorActorID == "" {
+		a.writeAgentAPIError(c, http.StatusForbidden, api.AgentApiErrorCodeOperationForbidden, "Updating local search preferences requires a Human sponsor")
+		return
+	}
+	directRoomID, err := a.collaboration.CurrentDirectRoom(ctx, auth.TenantID, auth.SponsorActorID, auth.AgentActorID)
+	if err != nil || directRoomID == "" || auth.RoomID != directRoomID {
+		a.writeAgentAPIError(c, http.StatusForbidden, api.AgentApiErrorCodeOperationForbidden, "Local search preferences can only be updated from your direct chat with the Human")
+		return
+	}
+	updated, err := a.typedCards.UpdateWebLocalSearchConfigByAgent(ctx, auth.TenantID, directRoomID, auth.AgentActorID, auth.SponsorActorID, patch)
+	if errors.Is(err, typedcard.ErrForbidden) {
+		a.writeAgentAPIError(c, http.StatusForbidden, api.AgentApiErrorCodeOperationForbidden, "Local search preferences can only be updated during a turn started by the Human in direct chat")
+		return
+	}
+	if errors.Is(err, typedcard.ErrInvalid) {
+		a.writeAgentAPIError(c, http.StatusBadRequest, api.AgentApiErrorCodeInvalidInput, "Local search configuration values are invalid")
+		return
+	}
+	if err != nil {
+		a.logger.Error("web_search.update_local_config_failed", "request_id", c.GetString("request_id"), "error_type", fmt.Sprintf("%T", err))
+		a.writeAgentAPIError(c, http.StatusInternalServerError, api.AgentApiErrorCodeInternalError, "Could not update local search configuration")
+		return
+	}
+	c.JSON(http.StatusOK, toAgentAPILocalSearchConfig(updated))
+}
+
+// recordAgentWebSearchNotice posts a throttled (once per 24h per Human and
+// kind) non-waking Room notice after local/free fallback search succeeds.
+func (a *App) recordAgentWebSearchNotice(c *gin.Context) {
+	var input api.WebSearchNoticeRequest
+	_, auth, ok := a.authorizeWebSearch(c, &input, false)
+	if !ok {
+		return
+	}
+	kind := string(input.Kind)
+	if kind != string(api.WebSearchNoticeKindSetupTip) && kind != string(api.WebSearchNoticeKindQuotaTip) {
+		a.writeAgentAPIError(c, http.StatusBadRequest, api.AgentApiErrorCodeInvalidInput, "Invalid search notice kind")
+		return
+	}
+	ctx := c.Request.Context()
+	if auth.SponsorActorID == "" {
+		c.JSON(http.StatusOK, api.WebSearchNoticeResponse{Posted: false})
+		return
+	}
+	roomID := auth.RoomID
+	var err error
+	if auth.ParticipantTaskID != "" {
+		roomID, err = a.sponsorConfirmationRoom(ctx, auth)
+	} else if roomID == "" && auth.Target.Kind == "" {
+		roomID, err = a.collaboration.CurrentDirectRoom(ctx, auth.TenantID, auth.SponsorActorID, auth.AgentActorID)
+	}
+	if err != nil || roomID == "" {
+		c.JSON(http.StatusOK, api.WebSearchNoticeResponse{Posted: false})
+		return
+	}
+	backendName := ""
+	if input.Backend != nil {
+		candidate := websearch.Backend(*input.Backend)
+		if !websearch.KeyBackend(candidate) {
+			a.writeAgentAPIError(c, http.StatusBadRequest, api.AgentApiErrorCodeInvalidInput, "Invalid search backend")
+			return
+		}
+		backendName = websearch.DisplayName(candidate)
+	}
+	var enginesUsed []string
+	if input.EnginesUsed != nil {
+		sanitized, ok := websearch.SanitizeNoticeEngines(*input.EnginesUsed)
+		if !ok {
+			a.writeAgentAPIError(c, http.StatusBadRequest, api.AgentApiErrorCodeInvalidInput, "Invalid search engine list")
+			return
+		}
+		enginesUsed = sanitized
+	}
+	result, err := a.typedCards.RecordWebSearchTipNotice(ctx, auth.TenantID, roomID, auth.AgentActorID, auth.SponsorActorID, kind, backendName, enginesUsed)
+	if err != nil {
+		a.logger.Error("web_search.notice_create_failed", "request_id", c.GetString("request_id"), "error_type", fmt.Sprintf("%T", err))
+		a.writeAgentAPIError(c, http.StatusInternalServerError, api.AgentApiErrorCodeInternalError, "Could not post search notice")
+		return
+	}
+	resp := api.WebSearchNoticeResponse{Posted: result.Posted}
+	if result.MessageID != "" {
+		resp.MessageId = &result.MessageID
+	}
+	c.JSON(http.StatusOK, resp)
+}
+
+func localSearchPatchFromAgentRequest(req api.UpdateWebLocalSearchConfigRequest) websearch.LocalSearchPatch {
+	patch := websearch.LocalSearchPatch{
+		Enabled: req.Enabled,
+		Limit:   req.Limit,
+	}
+	if req.Sources != nil {
+		sources := make([]string, 0, len(*req.Sources))
+		for _, item := range *req.Sources {
+			sources = append(sources, string(item))
+		}
+		patch.Sources = &sources
+	}
+	if req.FreeSources != nil {
+		free := make([]string, 0, len(*req.FreeSources))
+		for _, item := range *req.FreeSources {
+			free = append(free, string(item))
+		}
+		patch.FreeSources = &free
+	}
+	return patch
+}
+
+func toAgentAPILocalSearchConfig(cfg websearch.LocalSearchConfig) api.WebLocalSearchConfig {
+	sources := make([]api.WebLocalSearchEngine, 0, len(cfg.Sources))
+	for _, s := range cfg.Sources {
+		sources = append(sources, api.WebLocalSearchEngine(s))
+	}
+	availEngines := make([]api.WebLocalSearchEngine, 0, len(cfg.AvailableEngines))
+	for _, s := range cfg.AvailableEngines {
+		availEngines = append(availEngines, api.WebLocalSearchEngine(s))
+	}
+	free := make([]api.WebFreeSearchSource, 0, len(cfg.FreeSources))
+	for _, s := range cfg.FreeSources {
+		free = append(free, api.WebFreeSearchSource(s))
+	}
+	availFree := make([]api.WebFreeSearchSource, 0, len(cfg.AvailableFreeSources))
+	for _, s := range cfg.AvailableFreeSources {
+		availFree = append(availFree, api.WebFreeSearchSource(s))
+	}
+	return api.WebLocalSearchConfig{
+		Enabled:              cfg.Enabled,
+		Sources:              sources,
+		FreeSources:          free,
+		Limit:                cfg.Limit,
+		AvailableEngines:     availEngines,
+		AvailableFreeSources: availFree,
+		MaxEngines:           cfg.MaxEngines,
 	}
 }
 

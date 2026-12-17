@@ -330,10 +330,12 @@ export const runnerGatewayEnvelopeSchema = {
         "windows_git_bash",
         "local_models_kit_update",
         "local_models_kit_current_engines",
+        "local_models_kit_auto_update",
         "local_models_engine_upgrade",
         "byok_concurrency",
         "model_invoke_delta",
         "antigravity_model_source",
+        "activity_progress",
       ],
     },
     ReasoningEffort: {
@@ -4175,7 +4177,7 @@ export const runnerGatewayEnvelopeSchema = {
       enum: ["stable", "next"],
     },
     LocalModelsKitUpdateActionKind: {
-      enum: ["check", "apply", "rollback", "dismiss"],
+      enum: ["check", "apply", "rollback", "dismiss", "set_auto_update"],
     },
     LocalModelsKitActionRefusalCode: {
       enum: [
@@ -4320,11 +4322,52 @@ export const runnerGatewayEnvelopeSchema = {
         auto_check_enabled: {
           type: "boolean",
         },
+        auto_update_enabled: {
+          description:
+            "Whether silent automatic installation of signed stable thin-kit localmodels updates is enabled. Sent only when runner.welcome service_features names local_models_kit_auto_update.",
+          type: "boolean",
+        },
+        auto_update_env_forced: {
+          description:
+            "True when LINGER_LOCALMODELS_KIT_AUTO_UPDATE explicitly overrides the persisted automatic update preference. Sent only when runner.welcome service_features names local_models_kit_auto_update.",
+          type: "boolean",
+        },
+        auto_updated: {
+          description:
+            "True when the active kit version was installed by a silent automatic update and has not been dismissed. Sent only when runner.welcome service_features names local_models_kit_auto_update.",
+          type: "boolean",
+        },
+        auto_updated_at: {
+          $ref: "#/$defs/Timestamp",
+        },
+        previous_version: {
+          type: "string",
+          minLength: 1,
+          maxLength: 64,
+        },
+        rollback_available: {
+          type: "boolean",
+        },
+        release_notes_url: {
+          type: "string",
+          minLength: 1,
+          maxLength: 512,
+        },
+        auto_update_skip_reason: {
+          type: "string",
+          minLength: 1,
+          maxLength: 64,
+        },
+        auto_update_last_error: {
+          type: "string",
+          minLength: 1,
+          maxLength: 500,
+        },
       },
     },
     CapabilityLocalModelsKitExecute: {
       description:
-        "Ask the Computer to check for, apply, roll back, or dismiss a localmodels kit update. The Computer answers at once with accepted or refused; progress and outcomes arrive as runner.local_models_kit status frames.",
+        "Ask the Computer to check for, apply, roll back, dismiss, or configure automatic localmodels kit updates. The Computer answers at once with accepted or refused; progress and outcomes arrive as runner.local_models_kit status frames.",
       type: "object",
       unevaluatedProperties: false,
       allOf: [
@@ -4349,6 +4392,9 @@ export const runnerGatewayEnvelopeSchema = {
             },
             channel: {
               $ref: "#/$defs/LocalModelsKitChannel",
+            },
+            auto_update_enabled: {
+              type: "boolean",
             },
           },
         },
@@ -8228,6 +8274,26 @@ export const runnerGatewayEnvelopeSchema = {
         },
       },
     },
+    RunActivityProgress: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        done: {
+          $ref: "#/$defs/NonNegativeInteger",
+        },
+        total: {
+          $ref: "#/$defs/NonNegativeInteger",
+        },
+        cached: {
+          $ref: "#/$defs/NonNegativeInteger",
+        },
+        percent: {
+          type: "integer",
+          minimum: 0,
+          maximum: 100,
+        },
+      },
+    },
     RunActivityContentBlock: {
       type: "object",
       additionalProperties: false,
@@ -8398,6 +8464,9 @@ export const runnerGatewayEnvelopeSchema = {
                 $ref: "#/$defs/RunActivityContentBlock",
               },
             },
+            progress: {
+              $ref: "#/$defs/RunActivityProgress",
+            },
           },
         },
         {
@@ -8415,6 +8484,9 @@ export const runnerGatewayEnvelopeSchema = {
               type: "string",
               minLength: 1,
               maxLength: 200,
+            },
+            progress: {
+              $ref: "#/$defs/RunActivityProgress",
             },
           },
         },

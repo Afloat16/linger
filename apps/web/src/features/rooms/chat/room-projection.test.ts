@@ -9,11 +9,12 @@ import { presentTeamHubMessageAttachments } from "@/features/teamhub/teamhub-run
 import { tenantWorkItemsDashboardQueryKey } from "@/features/work-items/work-item-queries";
 import { meetingsQueryKey } from "@/features/memory/memory-queries";
 import type { TeamHubWorkItem } from "@/features/teamhub/teamhub-types";
-import { captureQuickNotesQueryKey } from "./message-meeting-notes";
+import { captureQuickNotesQueryKey } from "../room-queries";
 
 import {
   roomDocumentCommentThreadsQueryKey,
   roomMembersQueryKey,
+  roomMessageQueryKey,
   roomMessagesQueryKey,
   roomTeamMdQueryKey,
   tenantActorsQueryKey,
@@ -106,6 +107,87 @@ describe("Room projection", () => {
     await projection.applyEvent(event(5));
 
     expect(projection.getLastAppliedRoomSeq()).toBe(5);
+  });
+
+  it("patches a loaded room_notice message in place on message.notice.updated", async () => {
+    const queryClient = new QueryClient();
+    const messagesKey = roomMessagesQueryKey("tenant-1", "room-1");
+    const noticeMessage: TeamHubMessage = {
+      attachments: [],
+      author: {
+        display_name: "Researcher",
+        id: "agent-1",
+        kind: "agent",
+        tenant_id: "tenant-1",
+      },
+      created_at: "2026-12-07T00:00:00Z",
+      id: "msg-receipt-1",
+      message_kind: "room_notice",
+      notice: {
+        page_count: 1,
+        site_domain: "github.com",
+        type: "web_site_access",
+      },
+      raw_message:
+        "Researcher read 1 page on github.com via your signed-in browser.",
+      room_id: "room-1",
+      segments: [
+        {
+          content:
+            "Researcher read 1 page on github.com via your signed-in browser.",
+          type: "text",
+        },
+      ],
+      tenant_id: "tenant-1",
+    };
+    queryClient.setQueryData(messagesKey, {
+      pageParams: [undefined],
+      pages: [{ items: [noticeMessage], page: { has_more: false } }],
+    });
+    const projection = createRoomProjection({
+      queryClient,
+      roomId: "room-1",
+      tenantId: "tenant-1",
+    });
+
+    await projection.applyEvent({
+      event_id: "event-notice-update-1",
+      event_type: "message.notice.updated",
+      occurred_at: "2026-12-07T00:01:00Z",
+      payload: {
+        kind: "message.notice.updated",
+        message_id: "msg-receipt-1",
+        notice: {
+          page_count: 3,
+          site_domain: "github.com",
+          type: "web_site_access",
+        },
+        raw_message:
+          "Researcher read 3 pages on github.com via your signed-in browser.",
+        segments: [
+          {
+            content:
+              "Researcher read 3 pages on github.com via your signed-in browser.",
+            type: "text",
+          },
+        ],
+      },
+      room_id: "room-1",
+      room_seq: 1,
+      tenant_id: "tenant-1",
+    });
+
+    const updated = queryClient.getQueryData<{
+      pages: { items: TeamHubMessage[] }[];
+    }>(messagesKey)?.pages[0]?.items[0];
+    expect(updated?.notice).toEqual({
+      page_count: 3,
+      site_domain: "github.com",
+      type: "web_site_access",
+    });
+    expect(updated?.raw_message).toBe(
+      "Researcher read 3 pages on github.com via your signed-in browser.",
+    );
   });
 
   it("advances past a hidden Message placeholder without refreshing the Room", async () => {
@@ -809,6 +891,237 @@ describe("Room projection", () => {
     } finally {
       stopNotes();
       stopMeetings();
+    }
+  });
+
+  it("resync replaces stale pages with the fresh tail snapshot and advances the cursor", async () => {
+    const queryClient = new QueryClient();
+    const queryKey = roomMessagesQueryKey("tenant-1", "room-1");
+    queryClient.setQueryData(queryKey, {
+      pageParams: [undefined, "cursor-older"],
+      pages: [
+        {
+          items: [messageCreatedEvent().payload.message],
+          page: { has_more: true, next_cursor: "cursor-older" },
+          snapshot_room_seq: 10,
+        },
+        {
+          items: [],
+          page: { has_more: false },
+          snapshot_room_seq: 10,
+        },
+      ],
+    });
+    const tailMessage = {
+      ...messageCreatedEvent().payload.message,
+      id: "message-500",
+      raw_message: "Latest tail message",
+    };
+    const listMessages = vi.fn<TestRouteHandler>(() => ({
+      items: [tailMessage],
+      page: { has_more: true, next_cursor: "cursor-499" },
+      snapshot_room_seq: 501,
+    }));
+    const server = new TeamHubTestServer().on(
+      "GET",
+      "/v0/rooms/{roomId}/messages",
+      listMessages,
+    );
+    const { api } = createHttpTeamHubClient({
+      fetchRequest: server.fetch,
+      onAuthenticationRequired: () => undefined,
+    });
+    const onRoomAccessInvalidated = vi.fn();
+    const projection = createRoomProjection({
+      initialRoomSeq: 10,
+      messages: { api },
+      onRoomAccessInvalidated,
+      queryClient,
+      roomId: "room-1",
+      tenantId: "tenant-1",
+    });
+
+    await projection.resync(500);
+
+    expect(projection.getLastAppliedRoomSeq()).toBe(501);
+    expect(onRoomAccessInvalidated).toHaveBeenCalledOnce();
+    expect(
+      queryClient.getQueryData<{
+        pageParams: unknown[];
+        pages: Array<{ items: TeamHubMessage[]; snapshot_room_seq: number }>;
+      }>(queryKey),
+    ).toEqual({
+      pageParams: [undefined],
+      pages: [
+        {
+          items: [tailMessage],
+          page: { has_more: true, next_cursor: "cursor-499" },
+          snapshot_room_seq: 501,
+        },
+      ],
+    });
+    // Event <= snapshot_room_seq is deduplicated, next seq applies seamlessly.
+    await projection.applyEvent({
+      ...compactedEvent(),
+      room_seq: 501,
+    });
+    await projection.applyEvent({
+      ...compactedEvent(),
+      room_seq: 502,
+    });
+    expect(projection.getLastAppliedRoomSeq()).toBe(502);
+  });
+
+  it("resync rejects a stale snapshot without advancing the cursor and handles 404 via access check", async () => {
+    const queryClient = new QueryClient();
+    const staleServer = new TeamHubTestServer().on(
+      "GET",
+      "/v0/rooms/{roomId}/messages",
+      () => ({
+        items: [],
+        page: { has_more: false },
+        snapshot_room_seq: 499,
+      }),
+    );
+    const staleClient = createHttpTeamHubClient({
+      fetchRequest: staleServer.fetch,
+      onAuthenticationRequired: () => undefined,
+    });
+    const staleProjection = createRoomProjection({
+      initialRoomSeq: 10,
+      messages: staleClient,
+      queryClient,
+      roomId: "room-1",
+      tenantId: "tenant-1",
+    });
+
+    await expect(staleProjection.resync(500)).rejects.toThrow(/stale/i);
+    expect(staleProjection.getLastAppliedRoomSeq()).toBe(10);
+
+    const notFoundServer = new TeamHubTestServer().on(
+      "GET",
+      "/v0/rooms/{roomId}/messages",
+      () => teamHubErrorResponse(404, "ROOM_NOT_FOUND", "Room not found"),
+    );
+    const notFoundClient = createHttpTeamHubClient({
+      fetchRequest: notFoundServer.fetch,
+      onAuthenticationRequired: () => undefined,
+    });
+    const onRoomAccessInvalidated = vi.fn();
+    const removedProjection = createRoomProjection({
+      initialRoomSeq: 10,
+      messages: notFoundClient,
+      onRoomAccessInvalidated,
+      queryClient,
+      roomId: "room-1",
+      tenantId: "tenant-1",
+    });
+
+    await removedProjection.resync(500);
+    expect(onRoomAccessInvalidated).toHaveBeenCalledOnce();
+    expect(removedProjection.getLastAppliedRoomSeq()).toBe(10);
+  });
+
+  it("resync cancels only the exact message list key and refreshes linked messages and agent directory queries", async () => {
+    const queryClient = new QueryClient();
+    const listKey = roomMessagesQueryKey("tenant-1", "room-1");
+    const linkedKey = roomMessageQueryKey("tenant-1", "room-1", "msg-linked");
+    const agentsKey = tenantAgentsQueryKey("tenant-1");
+    const availabilityKey = tenantAgentAvailabilityQueryKey("tenant-1");
+    const actorsKey = tenantActorsQueryKey("tenant-1");
+
+    let linkedAborted = false;
+    let linkedFetchCount = 0;
+    let resolveFirstLinked!: (msg: TeamHubMessage) => void;
+    const firstLinked = new Promise<TeamHubMessage>((resolve) => {
+      resolveFirstLinked = resolve;
+    });
+    const linkedObserver = new QueryObserver(queryClient, {
+      queryFn: ({ signal }) => {
+        linkedFetchCount += 1;
+        signal.addEventListener("abort", () => {
+          linkedAborted = true;
+        });
+        return linkedFetchCount === 1
+          ? firstLinked
+          : Promise.resolve(messageCreatedEvent().payload.message);
+      },
+      queryKey: linkedKey,
+      retry: false,
+      staleTime: Infinity,
+    });
+    const agentsFetch = vi.fn(() => Promise.resolve({ items: [] }));
+    const availabilityFetch = vi.fn(() => Promise.resolve({ items: [] }));
+    const actorsFetch = vi.fn(() => Promise.resolve({ items: [] }));
+    const agentsObserver = new QueryObserver(queryClient, {
+      queryFn: agentsFetch,
+      queryKey: agentsKey,
+      staleTime: Infinity,
+    });
+    const availabilityObserver = new QueryObserver(queryClient, {
+      queryFn: availabilityFetch,
+      queryKey: availabilityKey,
+      staleTime: Infinity,
+    });
+    const actorsObserver = new QueryObserver(queryClient, {
+      queryFn: actorsFetch,
+      queryKey: actorsKey,
+      staleTime: Infinity,
+    });
+    const stopLinked = linkedObserver.subscribe(() => undefined);
+    const stopAgents = agentsObserver.subscribe(() => undefined);
+    const stopAvailability = availabilityObserver.subscribe(() => undefined);
+    const stopActors = actorsObserver.subscribe(() => undefined);
+    try {
+      await vi.waitFor(() => {
+        expect(linkedFetchCount).toBe(1);
+        expect(agentsFetch).toHaveBeenCalledTimes(1);
+        expect(availabilityFetch).toHaveBeenCalledTimes(1);
+        expect(actorsFetch).toHaveBeenCalledTimes(1);
+      });
+
+      const cancelSpy = vi.spyOn(queryClient, "cancelQueries");
+      const server = new TeamHubTestServer().on(
+        "GET",
+        "/v0/rooms/{roomId}/messages",
+        () => ({
+          items: [],
+          page: { has_more: false },
+          snapshot_room_seq: 500,
+        }),
+      );
+      const client = createHttpTeamHubClient({
+        fetchRequest: server.fetch,
+        onAuthenticationRequired: () => undefined,
+      });
+      const projection = createRoomProjection({
+        initialRoomSeq: 10,
+        messages: client,
+        queryClient,
+        roomId: "room-1",
+        tenantId: "tenant-1",
+      });
+
+      // Keep the single-message linked query in flight across resync().
+      await projection.resync(500);
+
+      expect(cancelSpy).toHaveBeenCalledWith({
+        exact: true,
+        queryKey: listKey,
+      });
+      expect(linkedAborted).toBe(false);
+      resolveFirstLinked(messageCreatedEvent().payload.message);
+      await vi.waitFor(() => {
+        expect(linkedFetchCount).toBe(2);
+        expect(agentsFetch).toHaveBeenCalledTimes(2);
+        expect(availabilityFetch).toHaveBeenCalledTimes(2);
+        expect(actorsFetch).toHaveBeenCalledTimes(2);
+      });
+    } finally {
+      stopLinked();
+      stopAgents();
+      stopAvailability();
+      stopActors();
     }
   });
 });

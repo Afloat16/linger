@@ -3,9 +3,10 @@ components:
     WebSearchBackendId:
       type: string
       description: >-
-        A web search backend. duckduckgo searches without a key. direct opens
-        pages only and is fetched by the Agent CLI on the Agent's computer;
-        TeamHub never fetches a page itself.
+        A web search backend. tavily, brave, firecrawl and exa take an API key
+        saved in the product; direct opens pages on the Agent's computer.
+        you and duckduckgo are deprecated and removed; naming them fails with
+        400 invalid_input.
       enum: [tavily, brave, firecrawl, exa, you, duckduckgo, direct]
       x-enum-varnames:
         [
@@ -19,7 +20,9 @@ components:
         ]
     WebSearchKeyBackend:
       type: string
-      description: A backend that takes an API key saved in the product.
+      description: >-
+        A backend that takes an API key saved in the product. you is deprecated
+        and removed; naming it fails with 400 invalid_input.
       enum: [tavily, brave, firecrawl, exa, you]
       x-enum-varnames:
         [
@@ -31,7 +34,9 @@ components:
         ]
     WebSearchSearchBackend:
       type: string
-      description: A backend that runs searches.
+      description: >-
+        A backend that runs searches. you and duckduckgo are deprecated and
+        removed; naming them fails with 400 invalid_input.
       enum: [tavily, brave, firecrawl, exa, you, duckduckgo]
       x-enum-varnames:
         [
@@ -123,7 +128,7 @@ components:
             ]
           description: >-
             no_key: no key is saved; not_reported: there is no usage
-            endpoint to read (keyless You.com, DuckDuckGo, Exa, direct);
+            endpoint to read (Exa, direct);
             not_observed: Brave has answered no call yet;
             key_rejected: the provider refused the saved key;
             provider_unavailable: the usage endpoint did not answer in time.
@@ -132,9 +137,9 @@ components:
       additionalProperties: false
       description: >-
         One backend with the static text a client shows for it and its live
-        state. status is ready when a call would run now: DuckDuckGo and direct
-        always, You.com also without a key, the others with a key that is not
-        rejected.
+        state. status is ready when a call would run now: direct always, and
+        the keyed search backends (tavily, brave, firecrawl, exa) with a saved
+        key that is not rejected.
       required:
         [
           id,
@@ -173,9 +178,9 @@ components:
             ]
           description: >-
             How a call to the backend runs now. key: with an API key saved in
-            the product (or one it still needs); free: without a key, on a free
-            service with limits that TeamHub does not count (DuckDuckGo, and
-            You.com without a key); none: direct, which needs no account.
+            the product (or one it still needs); free: retained in the enum for
+            backward compatibility with older clients; none: direct, which needs
+            no account.
         tier_text:
           type: string
           maxLength: 300
@@ -247,11 +252,12 @@ components:
       type: object
       additionalProperties: false
       description: >-
-        Every backend in TeamHub's default order. default_search is the
+        Every active backend in TeamHub's default order. default_search is the
         backend a search without one uses now: the default a Human saved
-        (chosen_default_search) even when its key stopped working, else the
-        first backend with a usable key in that order, else duckduckgo.
-      required: [default_search, default_open, can_save_keys, backends]
+        (chosen_default_search) when usable, else the first backend with a
+        usable key in order (tavily, brave, firecrawl, exa). Absent when no
+        usable key is saved.
+      required: [default_open, can_save_keys, backends]
       properties:
         default_search:
           $ref: "#/components/schemas/WebSearchSearchBackend"
@@ -263,10 +269,39 @@ components:
         can_save_keys:
           type: boolean
           description: False when the deployment has no TEAMHUB_SECRET_ENCRYPTION_KEY to seal keys with.
+        allow_provider_open:
+          type: boolean
+          description: >-
+            When true, automatic fallback during default web open may send
+            public web pages that cannot be read locally to a connected
+            provider extractor (Firecrawl, Tavily, or Exa). Explicit provider
+            calls to POST /api/agent/v1/web/open specify a backend directly.
+            Private and intranet addresses are never sent. Defaults to false.
+        local_search:
+          $ref: "#/components/schemas/WebLocalSearchConfig"
         backends:
           type: array
           items:
             $ref: "#/components/schemas/WebSearchBackend"
+    UpdateWebSearchSettingsRequest:
+      type: object
+      additionalProperties: false
+      required: [allow_provider_open]
+      properties:
+        allow_provider_open:
+          type: boolean
+          description: >-
+            Whether automatic fallback during default web open may hand public
+            web pages that cannot be read locally to a connected search
+            provider (Firecrawl, Tavily, or Exa). Explicit provider web/open
+            calls name a backend directly.
+    WebSearchSettings:
+      type: object
+      additionalProperties: false
+      required: [allow_provider_open]
+      properties:
+        allow_provider_open:
+          type: boolean
     SaveWebSearchKeyRequest:
       type: object
       additionalProperties: false
@@ -296,7 +331,6 @@ components:
     WebSearchDefault:
       type: object
       additionalProperties: false
-      required: [default_search]
       properties:
         default_search:
           $ref: "#/components/schemas/WebSearchSearchBackend"
@@ -329,6 +363,12 @@ components:
             minLength: 3
             maxLength: 253
           description: Hostnames to search within, up to the backend's max_sites.
+        client_fallback_receipt:
+          type: boolean
+          description: >-
+            When true, the caller reports a lightweight Room notice only after
+            local fallback search actually succeeds, so TeamHub suppresses
+            pre-fallback tip cards on 503/402.
     WebSearchResult:
       type: object
       additionalProperties: false
@@ -352,6 +392,9 @@ components:
       additionalProperties: false
       required: [results]
       properties:
+        backend:
+          $ref: "#/components/schemas/WebSearchSearchBackend"
+          description: The backend that ran this search.
         results:
           type: array
           maxItems: 20
@@ -402,6 +445,12 @@ components:
       properties:
         backend:
           $ref: "#/components/schemas/WebSearchBackendId"
+        include_quota:
+          type: boolean
+          default: true
+          description: >-
+            When false, TeamHub lists backends and settings without calling any
+            provider usage endpoint.
     WebConnectRequest:
       type: object
       additionalProperties: false
@@ -428,3 +477,245 @@ components:
         room_id: { type: string }
         message_id: { type: string }
         interaction_id: { type: string }
+    WebSiteAuthScope:
+      type: string
+      enum: [once, always]
+      x-enum-varnames: [WebSiteAuthScopeOnce, WebSiteAuthScopeAlways]
+      description: >-
+        once grants signed-in local browser reads for 1 hour; always grants
+        persistent access until revoked by the Human.
+    WebSiteAuthorization:
+      type: object
+      additionalProperties: false
+      required:
+        [id, agent_actor_id, agent_display_name, site_domain, scope, created_at]
+      properties:
+        id:
+          $ref: "./common.yaml#/components/schemas/Id"
+        agent_actor_id:
+          $ref: "./common.yaml#/components/schemas/Id"
+        agent_display_name:
+          type: string
+          maxLength: 200
+        site_domain:
+          type: string
+          minLength: 1
+          maxLength: 253
+        scope:
+          $ref: "#/components/schemas/WebSiteAuthScope"
+        expires_at:
+          $ref: "./common.yaml#/components/schemas/Timestamp"
+        created_at:
+          $ref: "./common.yaml#/components/schemas/Timestamp"
+    WebSiteAuthorizationList:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/WebSiteAuthorization"
+    WebSiteAuthCheckRequest:
+      type: object
+      additionalProperties: false
+      required: [url]
+      properties:
+        url:
+          type: string
+          format: uri
+          minLength: 1
+          maxLength: 2048
+        request_if_missing:
+          type: boolean
+          default: true
+          description: >-
+            When true (default), posts or reuses a blocking web_site_auth
+            decision card and returns 409 login_site_requested when no active
+            grant exists. When false (used by the Local Computer Daemon to
+            re-verify a grant before opening a signed-in window), returns 200
+            with authorized=false without posting a card.
+    WebSiteAuthCheckResponse:
+      type: object
+      additionalProperties: false
+      required: [authorized, site_domain]
+      properties:
+        authorized:
+          type: boolean
+        site_domain:
+          type: string
+          minLength: 1
+          maxLength: 253
+        scope:
+          $ref: "#/components/schemas/WebSiteAuthScope"
+        expires_at:
+          $ref: "./common.yaml#/components/schemas/Timestamp"
+        grant_id:
+          $ref: "./common.yaml#/components/schemas/Id"
+        tenant_id:
+          type: string
+          maxLength: 128
+        agent_id:
+          type: string
+          maxLength: 128
+    WebSiteReceiptRequest:
+      type: object
+      additionalProperties: false
+      required: [site_domain]
+      properties:
+        site_domain:
+          type: string
+          minLength: 1
+          maxLength: 253
+        url:
+          type: string
+          format: uri
+          minLength: 1
+          maxLength: 2048
+        run_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+        pages_increment:
+          type: integer
+          minimum: 1
+          maximum: 20
+          default: 1
+    WebSiteReceiptResponse:
+      type: object
+      additionalProperties: false
+      required: [site_domain, page_count]
+      properties:
+        message_id:
+          $ref: "./common.yaml#/components/schemas/Id"
+        site_domain:
+          type: string
+          minLength: 1
+          maxLength: 253
+        page_count:
+          type: integer
+          minimum: 1
+    WebLocalSearchEngine:
+      type: string
+      enum: [google, bing, baidu, brave_web, sogou, yahoo, yandex]
+      x-enum-varnames:
+        [
+          WebLocalSearchEngineGoogle,
+          WebLocalSearchEngineBing,
+          WebLocalSearchEngineBaidu,
+          WebLocalSearchEngineBraveWeb,
+          WebLocalSearchEngineSogou,
+          WebLocalSearchEngineYahoo,
+          WebLocalSearchEngineYandex,
+        ]
+      description: Local anonymous headless browser search engine identifier.
+    WebFreeSearchSource:
+      type: string
+      enum: [duckduckgo, you]
+      x-enum-varnames: [WebFreeSearchSourceDuckDuckGo, WebFreeSearchSourceYou]
+      description: Built-in keyless free search source run locally in parallel.
+    WebLocalSearchConfig:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          enabled,
+          sources,
+          free_sources,
+          limit,
+          available_engines,
+          available_free_sources,
+          max_engines,
+        ]
+      properties:
+        enabled:
+          type: boolean
+          description: Whether local and built-in free search fallback is enabled for this Human.
+        sources:
+          type: array
+          minItems: 1
+          maxItems: 7
+          uniqueItems: true
+          items:
+            $ref: "#/components/schemas/WebLocalSearchEngine"
+          description: Selected local browser engines (at least 1).
+        free_sources:
+          type: array
+          maxItems: 2
+          uniqueItems: true
+          items:
+            $ref: "#/components/schemas/WebFreeSearchSource"
+          description: Built-in keyless free sources run concurrently with local browser engines.
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 20
+          description: Default total merged results returned per search (1-20).
+        available_engines:
+          type: array
+          items:
+            $ref: "#/components/schemas/WebLocalSearchEngine"
+          description: All local browser search engines supported by the product.
+        available_free_sources:
+          type: array
+          items:
+            $ref: "#/components/schemas/WebFreeSearchSource"
+          description: All built-in keyless parallel free search sources supported by the product.
+        max_engines:
+          type: integer
+          minimum: 1
+          maximum: 7
+          description: Maximum number of local browser engines allowed at once.
+    UpdateWebLocalSearchConfigRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        enabled:
+          type: boolean
+        sources:
+          type: array
+          minItems: 1
+          maxItems: 7
+          uniqueItems: true
+          items:
+            $ref: "#/components/schemas/WebLocalSearchEngine"
+        free_sources:
+          type: array
+          maxItems: 2
+          uniqueItems: true
+          items:
+            $ref: "#/components/schemas/WebFreeSearchSource"
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 20
+    WebSearchNoticeKind:
+      type: string
+      enum: [setup_tip, quota_tip]
+      x-enum-varnames:
+        [WebSearchNoticeKindSetupTip, WebSearchNoticeKindQuotaTip]
+    WebSearchNoticeRequest:
+      type: object
+      additionalProperties: false
+      required: [kind]
+      properties:
+        kind:
+          $ref: "#/components/schemas/WebSearchNoticeKind"
+        backend:
+          $ref: "#/components/schemas/WebSearchKeyBackend"
+        engines_used:
+          type: array
+          maxItems: 10
+          items:
+            type: string
+            minLength: 1
+            maxLength: 32
+    WebSearchNoticeResponse:
+      type: object
+      additionalProperties: false
+      required: [posted]
+      properties:
+        posted:
+          type: boolean
+        message_id:
+          $ref: "./common.yaml#/components/schemas/Id"

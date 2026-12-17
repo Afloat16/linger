@@ -217,13 +217,18 @@ export const cardsMessages = defineMessages("cards", {
     "{backend} no longer accepts the saved key. Paste a new one.",
   freeSearchesUsedUp:
     "The free {backend} searches are used up. Add a key to keep searching.",
+  searchKeySetupTipDetail:
+    "Add a web search API key for faster, cleaner results; this won't block your task.",
+  searchKeyQuotaTipDetail:
+    "{backend} ran out of quota. Add another provider's key below or top up to keep searching; this won't block your task.",
   otherProviders: "Other providers",
   otherProvidersCount: "Other providers ({count})",
   hideOtherProviders: "Hide other providers",
-  freeLimited: "Free, limited",
   searchKeyAdded: "{backend} key added. Your Agent is continuing.",
   searchKeyAddedInstead:
     "{backend} key added instead of {requested}. Your Agent continues with {backend}.",
+  searchKeyTipAdded: "{backend} key added. Later searches will use it.",
+  connectWebSearch: "Web search boost",
 
   // A browser connection.
   labelBrowserConnection: "Browser connection requested",
@@ -231,6 +236,15 @@ export const cardsMessages = defineMessages("cards", {
   skipAndRemember: "Skip and remember",
   skippedBuiltInBrowser: "Skipped · built-in browser",
   browserConnectionFailed: "Failed: the connection did not complete",
+
+  // Signed-in website authorization.
+  labelWebSiteAuth: "Signed-in site access",
+  webSiteAuthDetail:
+    "Reads in a background zero-CDP browser window on your computer and leaves a receipt in this Room. Expires after 30 minutes if unanswered.",
+  allowSiteOnce: "Allow once (1h)",
+  alwaysAllowSite: "Always for {site}",
+  webSiteAuthAllowedOnce: "Allowed {site} for 1 hour",
+  webSiteAuthAlwaysAllowed: "Always allowed for {site}",
 
   // A system permission of a Computer.
   labelSystemPermission: "System permission requested",
@@ -269,6 +283,8 @@ export const cardsMessages = defineMessages("cards", {
   noticeAddedSearchKey: "{who} added a {backend} key",
   noticeAddedSearchKeyInstead:
     "{who} added a {backend} key instead of {requested}",
+  noticeAllowedSiteOnce: "{who} allowed signed-in access to {site} for 1 hour",
+  noticeAlwaysAllowedSite: "{who} always allowed signed-in access to {site}",
   noticeConnectedApp: "{who} connected <link>{app}</link>",
   noticeDidNotFinish: "“{title}” did not finish",
   noticeDidNotFinishWithOutcome: "“{title}” did not finish: {outcome}",

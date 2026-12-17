@@ -49,3 +49,17 @@ export function connectedAppsAtRunStart(keys: readonly string[]): string {
     ? "no app had an account you can use"
     : `these apps had an account you can use: ${keys.join(", ")}`;
 }
+
+/**
+ * Dynamic context line announcing connected web search providers (API keys
+ * saved in TeamHub). Subscription runtimes still use their built-in web
+ * search/fetch first and treat `teamhub web` (saved API keys -> local
+ * search) as fallback; runtimes without built-in web tools use `teamhub web`
+ * directly.
+ */
+export function webSearchProvidersLine(
+  backends: readonly string[] | undefined,
+): string {
+  if (!backends || backends.length === 0) return "";
+  return `- Web search providers: the user connected ${backends.join(", ")} for \`teamhub web search\` (used directly when your runtime has no built-in web tools, or as fallback when built-in search/fetch fails or hits a login page; \`teamhub web open\` still uses direct local HTTP first).`;
+}

@@ -108,6 +108,7 @@ type App struct {
 	logger                    *slog.Logger
 	broker                    *realtime.Broker
 	roomPresence              roomPresenceThrottle
+	phoneRoomPresence         roomPresenceThrottle
 	realtimeListener          *realtime.Listener
 	streamsDone               context.Context
 	stopStreams               context.CancelFunc
@@ -550,7 +551,7 @@ func newApp(cfg config.Config, deps Deps, pool *pgxpool.Pool, signingKey []byte,
 		cfg: cfg, pool: pool, queries: store.New(pool), logger: slog.Default(),
 		broker: broker, streamsDone: streamsDone, stopStreams: stopStreams,
 		workerContext: workerContext, stopWorkers: stopWorkers,
-		artifacts: core.artifacts, documentPreviews: document.NewPreviewService(pool, core.artifacts, cfg.DocumentPreviewPublicOrigin, signingKey), signingKey: signingKey, agentManagement: deps.AgentManagement,
+		artifacts: core.artifacts, documentPreviews: document.NewPreviewService(pool, core.artifacts, cfg.DocumentPreviewPublicOrigin, signingKey, previewLinkTTL(cfg)), signingKey: signingKey, agentManagement: deps.AgentManagement,
 		localComputers:         deps.LocalComputers,
 		memory:                 core.memory,
 		documents:              core.documents,
@@ -681,6 +682,11 @@ func (a *App) registerCollaboration(runtimeState *agentruntimestate.Service) {
 		a.typedCards.SetBrowserConnectionSkipper(localBrowserConnectionSkipper{app: a})
 	}
 	a.typedCards.SetOnboarding(a.collaboration.WriteOnboardingHandoff, a.onboardingConnections)
+	// Do not post the heavy profile_setup_web_search card during onboarding;
+	// lightweight web_search_tip notices guide users to Connectors -> Web search
+	// after free local search runs. Keep DecisionKindProfileSetupWebSearch
+	// registered so any already-open onboarding card settles cleanly.
+	a.typedCards.SetOnboardingWebSearchNeeded(func(context.Context) bool { return false })
 	a.registerDecisionExecutors()
 }
 
@@ -801,8 +807,20 @@ func (a *App) startWorkersNow(ctx context.Context, skip ...Worker) error {
 			return fmt.Errorf("install built-in platform Skills: %w", err)
 		}
 	}
+	var push *mobilepush.Worker
+	if a.mobileGateway != nil {
+		push = mobilepush.NewWorker(a.pool, a.mobileGateway.HostID(), &http.Client{
+			Timeout: 20 * time.Second,
+			// A grant goes only to the service the phone named, never on.
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		}, a.logger, func(accountID, roomID string) bool {
+			// The Web and the phone both send Room presence while the
+			// Human looks at the Room; only this Human's own counts.
+			return a.roomPresence.presentFor(accountID, roomID, time.Now())
+		})
+	}
 	if runs(JobQueue) {
-		if err := a.startJobs(ctx, runs); err != nil {
+		if err := a.startJobs(ctx, runs, push); err != nil {
 			return err
 		}
 	}
@@ -816,6 +834,7 @@ func (a *App) startWorkersNow(ctx context.Context, skip ...Worker) error {
 		a.skillPackageAuditState.Store(skillPackageAuditReady)
 	}
 	if runs(MobileGateway) && a.mobileGateway != nil {
+		a.startBrowserTakeoverAlerts(push)
 		a.workerWG.Add(1)
 		go func() {
 			defer a.workerWG.Done()
@@ -842,23 +861,14 @@ func (a *App) startWorkersNow(ctx context.Context, skip ...Worker) error {
 
 // startJobs registers the River workers and sweeps of every part that runs,
 // resumes the work a stopped process left, and starts River.
-func (a *App) startJobs(ctx context.Context, runs func(Worker) bool) error {
+func (a *App) startJobs(ctx context.Context, runs func(Worker) bool, push *mobilepush.Worker) error {
 	features := newFeatureSet()
 	if runs(VoiceJobs) {
 		a.addVoiceJobs(features)
 	}
 	a.addExternalAppJobs(features, runs(ReminderJobs))
-	if a.mobileGateway != nil {
-		mobilepush.AddWorker(features.workers, features.queues,
-			mobilepush.NewWorker(a.pool, a.mobileGateway.HostID(), &http.Client{
-				Timeout: 20 * time.Second,
-				// A grant goes only to the service the phone named, never on.
-				CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-			}, a.logger, func(accountID, roomID string) bool {
-				// The Web and the phone both send Room presence while the
-				// Human looks at the Room; only this Human's own counts.
-				return a.roomPresence.presentFor(accountID, roomID, time.Now())
-			}))
+	if push != nil {
+		mobilepush.AddWorker(features.workers, features.queues, push)
 	}
 	riverWorkers := features.workers
 	document.AddJobWorkers(riverWorkers, a.documents, a.publishedWikiGraphUpdater())

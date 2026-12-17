@@ -1123,7 +1123,7 @@ function installSeedRoutes(server: TeamHubTestServer, seed: TeamHubTestSeed) {
         const version = seed.documentVersions.get(params.documentVersionId!);
         if (!version) return notFound("NOT_FOUND");
         return {
-          expires_at: new Date(Date.now() + 10 * 60_000).toISOString(),
+          expires_at: new Date(Date.now() + 24 * 60 * 60_000).toISOString(),
           preview_url: new URL(
             `/v0/document-previews/preview-${++previewSessions}/${encodeURIComponent(version.filename)}`,
             request.url,
@@ -1319,6 +1319,48 @@ function installSeedRoutes(server: TeamHubTestServer, seed: TeamHubTestSeed) {
           }
         : seed.webSearch,
     )
+    .on("PUT", "/v0/web-search/settings", ({ body }) => {
+      const next = Boolean(
+        (body as { allow_provider_open?: boolean })?.allow_provider_open,
+      );
+      seed.webSearch = { ...seed.webSearch, allow_provider_open: next };
+      return { allow_provider_open: next };
+    })
+    .on("PUT", "/v0/web-search/local-search", ({ body }) => {
+      const current = seed.webSearch.local_search ?? {
+        available_engines: [
+          "google",
+          "bing",
+          "baidu",
+          "brave_web",
+          "sogou",
+          "yahoo",
+          "yandex",
+        ],
+        available_free_sources: ["duckduckgo", "you"],
+        enabled: true,
+        free_sources: ["duckduckgo", "you"],
+        limit: 10,
+        max_engines: 7,
+        sources: ["google", "bing", "baidu"],
+      };
+      const patch = (body ?? {}) as Partial<typeof current>;
+      const updated = {
+        ...current,
+        ...(patch.enabled !== undefined ? { enabled: patch.enabled } : {}),
+        ...(patch.sources !== undefined ? { sources: patch.sources } : {}),
+        ...(patch.free_sources !== undefined
+          ? { free_sources: patch.free_sources }
+          : {}),
+        ...(patch.limit !== undefined ? { limit: patch.limit } : {}),
+      };
+      seed.webSearch = { ...seed.webSearch, local_search: updated };
+      return updated;
+    })
+    .on("GET", "/v0/web-search/site-authorizations", () => ({ items: [] }))
+    .on("DELETE", "/v0/web-search/site-authorizations/{grantId}", () => ({
+      status: 204,
+    }))
     .on(
       "GET",
       "/v0/external-connections/{externalConnectionId}",

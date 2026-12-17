@@ -221,7 +221,8 @@ components:
       additionalProperties: false
       description: >-
         The view of an AnotherMe setup decision. A profile_setup_apps card
-        lists the Connected App keys it offers; a profile_setup_sources card
+        lists the Connected App keys it offers; a profile_setup_web_search card
+        lists the recommended web search backends; a profile_setup_sources card
         has no fields.
       properties:
         apps:
@@ -241,6 +242,13 @@ components:
             minLength: 1
             maxLength: 120
           description: Connected App keys a profile_setup_apps card offers behind "more".
+        web_search_backends:
+          type: array
+          minItems: 1
+          maxItems: 5
+          items:
+            $ref: "./web-search.yaml#/components/schemas/WebSearchKeyBackend"
+          description: Recommended web search providers a profile_setup_web_search card offers.
     RuntimePermissionScript:
       type: object
       additionalProperties: false
@@ -478,9 +486,10 @@ components:
         shows. origin is requested when the Agent's command named it, and
         suggested when the command named none and nothing was usable, so
         TeamHub picked the first backend in its order that still needs a key.
-        reason says why: no key is saved (missing), the provider refused the
-        saved one (rejected), or the keyless You.com searches are used up
-        (free_limit). The Human may add a key for any other backend instead;
+        reason says why: no key is saved (missing) or the provider refused the
+        saved one (rejected) for blocking key requests; setup_tip or quota_tip
+        for non-blocking tip cards (free_limit is deprecated and kept for
+        historical cards). The Human may add a key for any other backend instead;
         saving any web search key answers the card configured with that
         backend.
       required: [backend, origin, reason]
@@ -497,13 +506,39 @@ components:
             ]
         reason:
           type: string
-          enum: [missing, rejected, free_limit]
+          enum: [missing, rejected, free_limit, setup_tip, quota_tip]
           x-enum-varnames:
             [
               SearchKeyDecisionViewReasonMissing,
               SearchKeyDecisionViewReasonRejected,
               SearchKeyDecisionViewReasonFreeLimit,
+              SearchKeyDecisionViewReasonSetupTip,
+              SearchKeyDecisionViewReasonQuotaTip,
             ]
+          description: >-
+            missing or rejected for a blocking key request; setup_tip (no key
+            configured) or quota_tip (API quota exhausted) for a non-blocking
+            tip card (at most once per Human every 24 hours, never wakes an
+            Agent); free_limit is deprecated and kept for historical cards.
+    WebSiteAuthDecisionView:
+      type: object
+      additionalProperties: false
+      description: >-
+        The view of a web_site_auth decision: the registrable domain (eTLD+1)
+        and URL the Agent wants to read using the Human's signed-in local
+        browser. Approving saves a 1-hour (once) or revocable persistent
+        (always) grant for Human + Agent + site_domain.
+      required: [site_domain, url]
+      properties:
+        site_domain:
+          type: string
+          minLength: 1
+          maxLength: 253
+        url:
+          type: string
+          format: uri
+          minLength: 1
+          maxLength: 2048
     BrowserConnectionDecisionView:
       type: object
       additionalProperties: false
@@ -561,6 +596,7 @@ components:
           question,
           runtime_permission,
           profile_setup_apps,
+          profile_setup_web_search,
           profile_setup_sources,
           connection_auth,
           provider_key,
@@ -568,6 +604,7 @@ components:
           room_creation,
           computer_permission,
           search_key,
+          web_site_auth,
         ]
       x-enum-varnames:
         [
@@ -576,6 +613,7 @@ components:
           DecisionKindQuestion,
           DecisionKindRuntimePermission,
           DecisionKindProfileSetupApps,
+          DecisionKindProfileSetupWebSearch,
           DecisionKindProfileSetupSources,
           DecisionKindConnectionAuth,
           DecisionKindProviderKey,
@@ -583,10 +621,11 @@ components:
           DecisionKindRoomCreation,
           DecisionKindComputerPermission,
           DecisionKindSearchKey,
+          DecisionKindWebSiteAuth,
         ]
       description: >-
-        profile_setup_apps and profile_setup_sources are the AnotherMe setup
-        cards; only TeamHub opens them, never an Agent.
+        profile_setup_apps, profile_setup_web_search, and profile_setup_sources
+        are the AnotherMe setup cards; only TeamHub opens them, never an Agent.
     DecisionStatus:
       type: string
       enum:
@@ -684,8 +723,9 @@ components:
             a Composio key is saved) for provider_key and search_key (with the
             backend whose key was saved); deny or granted (recorded by TeamHub once
             the Computer reports every permission granted) for
-            computer_permission; submit for question; connected or skipped for profile_setup_apps;
-            done or skipped for profile_setup_sources.
+            computer_permission; submit for question; connected or skipped for
+            profile_setup_apps and profile_setup_web_search; done or skipped
+            for profile_setup_sources.
         comment:
           type: string
           minLength: 1
@@ -735,7 +775,7 @@ components:
       description: >-
         A request waiting on one Human's decision. TeamHub runs what the
         decision approves and reports the result to the requesting Agent.
-        Exactly the view property named by kind is present; both AnotherMe
+        Exactly the view property named by kind is present; all AnotherMe
         setup kinds use profile_setup.
       required:
         - card_type
@@ -801,7 +841,7 @@ components:
           $ref: "#/components/schemas/RuntimePermissionDecisionView"
         profile_setup:
           $ref: "#/components/schemas/ProfileSetupDecisionView"
-          description: The view of both profile_setup_apps and profile_setup_sources.
+          description: The view of profile_setup_apps, profile_setup_web_search, and profile_setup_sources.
         connection_auth:
           $ref: "#/components/schemas/ConnectionAuthDecisionView"
         provider_key:
@@ -814,6 +854,8 @@ components:
           $ref: "#/components/schemas/ComputerPermissionDecisionView"
         search_key:
           $ref: "#/components/schemas/SearchKeyDecisionView"
+        web_site_auth:
+          $ref: "#/components/schemas/WebSiteAuthDecisionView"
     DecisionRequest:
       type: object
       additionalProperties: false

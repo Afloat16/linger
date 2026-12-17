@@ -14,8 +14,8 @@ Extend the existing Service for a new capability; split a file only for an indep
 
 ## Server changes
 
-A server change to a native Document's body (an Agent semantic edit, a History restore, a read-only commenter's
-selection anchor) is authorized here and applied by the Document Runtime's `applyDocumentChange` in the same request. The change's transaction holds the Document's advisory lock and the caller's credential row while the
+A server change to a native Document's body (an Agent semantic edit, a Human single-user Markdown replacement via `PUT /v0/documents/{documentId}/markdown`, a History restore, a read-only commenter's
+selection anchor) is authorized here and applied by the Document Runtime's `applyDocumentChange` in the same request. Single-user Markdown replacement materializes Markdown with `importDocument` (allowlisting only `status='available'` image Document Assets and refusing replacement when the live body references non-image media blocks) and applies it as an `ExpectedSeq`- and `expected_updated_at`-guarded restore, recording a manual History point and invalidating the Document. The change's transaction holds the Document's advisory lock and the caller's credential row while the
 Runtime computes, saves `document_bodies` and broadcasts; it then records the History point and saves the replay in
 `command_replays`. Nothing is queued, and there is no outbox or computation ledger: a
 Runtime failure fails the request, which the caller retries with the same idempotency key. A retry after a lost
@@ -28,8 +28,8 @@ Markdown files and have no body.
 `document_texts` holds each active Document's current version normalized once: the Markdown, its
 SHA-256 and the plain search words, with the version it came from (`native_body` sequence or `file_version`).
 Search flattening restores escaped Markdown punctuation as literal text, so identifiers such as `room_id`,
-email addresses and backslash-containing paths stay searchable. Code spans and code blocks keep their
-literal backslashes; formatting removal does not turn escaped punctuation into new markup.
+email addresses and backslash-containing paths stay searchable. Code spans and code blocks keep literal
+punctuation, including backslashes, operators and double underscores in identifiers such as `__init__`.
 `internal/documenttext` runs the one `document_text.sync` job; `enqueue_document_text_sync` queues it from
 triggers on `documents` (a new current Version, reactivation), on a new `document_bodies` row and in
 `record_document_history_point`. Global search and Memory (`memory_source.personal_documents`, through

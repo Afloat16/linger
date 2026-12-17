@@ -1697,6 +1697,7 @@ export interface components {
     VoiceRuntimeProviderKeys: {
       soniox_api_key?: string;
       xai_api_key?: string;
+      openai_api_key?: string;
       /** @description True when local speech transcription is enabled for at least one enrolled Computer or via deployment override, so node-services starts ASR and recorder workers without a Soniox key. */
       local_asr_enabled?: boolean;
       /** @description Optional direct OpenAI-compatible speech transcription base URL for headless deployments without an enrolled Computer. */
@@ -1759,7 +1760,7 @@ export interface components {
        * @description Live voice backend engine selected for this session; absent means xai.
        * @enum {string}
        */
-      live_engine?: "xai" | "cascaded";
+      live_engine?: "xai" | "cascaded" | "openai";
       tenant_id?: components["schemas"]["VoiceId"];
       owner_actor_id?: components["schemas"]["VoiceId"];
       agent_actor_id?: components["schemas"]["VoiceId"];
@@ -1858,6 +1859,8 @@ export interface components {
         | "playout_done"
         | "session_failure";
       turn_id?: components["schemas"]["Id"];
+      /** @description On a cascaded user_turn, text contains only newly spoken words. This is the preceding unheard turn ID for a continuation, or null for an independent turn. When absent, the provider may send a cumulative transcript. */
+      continuation_of?: string | null;
       /** @description Identifies one background update the runtime said, for its own subtitle bubble. */
       speech_id?: string;
       call_id?: string;
@@ -1865,6 +1868,7 @@ export interface components {
       tool?: "read_page" | "page_action" | "end_voice_mode";
       text?: string;
       interrupted?: boolean;
+      /** @description On reply_done, timeout_before_tool or timeout_after_tool asks the client to append a localized notice that speech could not deliver. A timeout after a tool call does not imply the action failed. */
       code?: string;
     };
     /** @description Reliable LiveKit data packet on topic linger.voice.live sent by the VoiceSession publisher to Voice Runtime. tool_result answers one tool_request; context silently tells the live model where the Human is, such as the page they opened; audio_stats reports how the browser received the reply audio and sent the microphone since its previous report, only for Voice Runtime to log. These packets only steer the conversation and never authorize writes. */
@@ -2692,13 +2696,13 @@ export interface components {
       /** @enum {string} */
       status: "queued" | "working" | "thinking" | "waiting_background";
       /**
-       * @description Optional structured stage for queued status (for example loading_local_model while a standby local model loads before the Runtime starts). Clients branch on stage, never title prose.
+       * @description Optional structured stage for queued status (loading_local_model while a standby local model loads before the Runtime starts, or yielded after a background Task yielded its model slot to higher- priority work and is waiting to resume). Clients branch on stage, never title prose.
        * @enum {string}
        */
-      stage?: "loading_local_model";
+      stage?: "loading_local_model" | "yielded";
       /**
        * Format: int32
-       * @description Optional count of active or queued runs ahead when status is queued.
+       * @description Optional 1-indexed position in the model or capacity wait queue when status is queued (0 when admitted).
        */
       queue_ahead?: number;
       /** @description Optional public queue label for queued, or the full provider-visible reasoning summary title for thinking. Omit for working and waiting_background; raw reasoning is never allowed. */
@@ -2746,6 +2750,15 @@ export interface components {
       label?: string;
       content: string;
     };
+    AgentRuntimeActivityProgress: {
+      /** Format: int64 */
+      done?: number;
+      /** Format: int64 */
+      total?: number;
+      /** Format: int64 */
+      cached?: number;
+      percent?: number;
+    };
     AgentRuntimeActivityStartedEvent: {
       /**
        * @description discriminator enum property added by openapi-typescript
@@ -2756,6 +2769,7 @@ export interface components {
       kind: components["schemas"]["AgentRuntimeActivityKind"];
       title: string;
       content?: components["schemas"]["AgentRuntimeActivityContentBlock"][];
+      progress?: components["schemas"]["AgentRuntimeActivityProgress"];
     };
     AgentRuntimeActivityUpdatedEvent: {
       /**
@@ -2765,6 +2779,7 @@ export interface components {
       type: "activity.updated";
       activity_id: components["schemas"]["AgentRuntimeActivityId"];
       detail: string;
+      progress?: components["schemas"]["AgentRuntimeActivityProgress"];
     };
     /** @enum {string} */
     AgentRuntimeActivityOutcome:
@@ -3503,6 +3518,24 @@ export interface components {
       rolled_back_to?: string;
       last_applied_at?: components["schemas"]["Timestamp"];
       auto_check_enabled: boolean;
+      /** @description Whether silent automatic installation of signed stable thin-kit localmodels updates is currently enabled on this Computer. Sent only when service_features declares local_models_kit_auto_update. */
+      auto_update_enabled?: boolean;
+      /** @description True when LINGER_LOCALMODELS_KIT_AUTO_UPDATE explicitly overrides the persisted automatic update preference on this Computer. */
+      auto_update_env_forced?: boolean;
+      /** @description True when the active kit version was installed by a silent automatic update and the notice has not been dismissed. */
+      auto_updated?: boolean;
+      /** @description When the current kit version was silently auto-updated. */
+      auto_updated_at?: components["schemas"]["Timestamp"];
+      /** @description Previously active or bundled localmodels kit version that rollback restores when rollback_available is true. */
+      previous_version?: string;
+      /** @description True when a verified previous localmodels kit is available on disk for immediate zero-restart rollback. */
+      rollback_available?: boolean;
+      /** @description Optional HTTPS release notes URL signed inside the kit manifest. */
+      release_notes_url?: string;
+      /** @description Structured reason why silent automatic apply was skipped for an available update (for example disabled, env_disabled, non_stable_channel, non_thin_kit, retry_backoff, failure_suppressed). */
+      auto_update_skip_reason?: string;
+      /** @description Concise diagnostic summary of the last silent auto-update failure, scrubbed for the owner and omitted for other tenant members. */
+      auto_update_last_error?: string;
     };
     /** @description The latest runner.local_models_kit status of one Computer. TeamHub keeps only the latest per Computer so an offline Computer still shows what it last reported. */
     RecordLocalModelsKitRequest: {
@@ -3788,6 +3821,11 @@ export interface components {
       sponsor: components["schemas"]["AgentSponsorRef"];
       represented_human?: components["schemas"]["AgentRepresentedHumanRef"];
     };
+    /**
+     * @description A backend that takes an API key saved in the product. you is deprecated and removed; naming it fails with 400 invalid_input.
+     * @enum {string}
+     */
+    WebSearchKeyBackend: "tavily" | "brave" | "firecrawl" | "exa" | "you";
     /** @description Immutable, case-sensitive Skill Manifest identifier. */
     SkillManifestIdentifier: string;
     /**
@@ -3816,6 +3854,8 @@ export interface components {
       connected_app_keys: string[];
       /** @description Sorted keys of every catalog app a Human can connect for Agents, such as linear, with or without a Composio key, so the Agent asks for authorization with teamhub apps connect instead of reaching the app another way. A fixed catalog, so the digest leaves it out; Agent Service renders it again on every Run. */
       connectable_app_keys: string[];
+      /** @description Sorted IDs of web search backends that currently have a usable saved API key (non-rejected). Folded into effective_sha256 so warm sessions rebuild dynamic instructions when keys are added or removed. */
+      web_search_key_backends?: components["schemas"]["WebSearchKeyBackend"][];
       skills: components["schemas"]["AgentEffectiveSkill"][];
     };
     ProactiveWindowMessage: {

@@ -204,6 +204,9 @@ type Daemon struct {
 	// localModelsKitCurrentEngines holds whether the current Agent Service
 	// declared serviceFeatureLocalModelsKitCurrentEngines in its welcome.
 	localModelsKitCurrentEngines atomic.Bool
+	// localModelsKitAutoUpdate holds whether the current Agent Service declared
+	// serviceFeatureLocalModelsKitAutoUpdate in its welcome.
+	localModelsKitAutoUpdate atomic.Bool
 	// localModelsEngineUpgrade holds whether the current Agent Service declared
 	// serviceFeatureLocalModelsEngineUpgrade in its welcome.
 	localModelsEngineUpgrade atomic.Bool
@@ -219,6 +222,7 @@ type Daemon struct {
 	// serviceFeatureLocalModelLoadingStatus in its welcome.
 	localModelLoadingStatus atomic.Bool
 	prestartRuntimeStages   atomic.Bool
+	activityProgress        atomic.Bool
 	// modelInvokeOutcomes holds whether the current Agent Service declared
 	// serviceFeatureModelInvokeOutcomes in its welcome.
 	modelInvokeOutcomes atomic.Bool
@@ -293,6 +297,7 @@ type Daemon struct {
 	modelInvokeMu      sync.Mutex
 	modelInvokes       map[string]*modelInvoke
 	localModels        LocalModelLibrary
+	piSessionCache     piSessionCache
 	localModelsKit     LocalModelsKitUpdater
 	localSpeech        LocalSpeechLibrary
 	localTts           LocalTtsLibrary
@@ -379,7 +384,7 @@ type Daemon struct {
 type activeOperation struct {
 	identity          OperationIdentity
 	ctx               context.Context
-	cancel            context.CancelFunc
+	cancel            context.CancelCauseFunc
 	execution         *provider.Execution
 	reason            string
 	mcpProxies        *mcpproxy.Set
@@ -713,7 +718,7 @@ func (d *Daemon) Drain() {
 		if active.reason == "" {
 			active.reason = "Local Computer Daemon is shutting down"
 		}
-		active.cancel()
+		active.cancel(nil)
 	}
 	d.activeMu.Unlock()
 	d.admissionMu.Unlock()

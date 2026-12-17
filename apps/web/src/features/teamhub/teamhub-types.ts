@@ -8,6 +8,13 @@ export type TeamHubAgentReasoningEffort =
   components["schemas"]["AgentReasoningEffort"];
 export type TeamHubRoomBackgroundTask =
   components["schemas"]["RoomBackgroundTask"];
+export type TeamHubRoomBackgroundTaskStatus =
+  components["schemas"]["RoomBackgroundTaskStatus"];
+export type TeamHubRoomBackgroundTaskActivityPhase =
+  components["schemas"]["RoomBackgroundTaskActivityPhase"];
+export type TeamHubRoomBackgroundTaskActivityKind = NonNullable<
+  TeamHubRoomBackgroundTask["activity_kind"]
+>;
 export type TeamHubRoomRunCancelResult =
   components["schemas"]["RoomRunCancelResult"];
 export type TeamHubRoomRunRedeliverResult =
@@ -129,14 +136,24 @@ export type TeamHubWebSearchSearchBackend =
   components["schemas"]["WebSearchSearchBackend"];
 export type TeamHubWebSearchBackendList =
   components["schemas"]["WebSearchBackendList"];
+export type TeamHubWebLocalSearchEngine =
+  components["schemas"]["WebLocalSearchEngine"];
+export type TeamHubWebFreeSearchSource =
+  components["schemas"]["WebFreeSearchSource"];
+export type TeamHubWebLocalSearchConfig =
+  components["schemas"]["WebLocalSearchConfig"];
+export type TeamHubUpdateWebLocalSearchConfigRequest =
+  components["schemas"]["UpdateWebLocalSearchConfigRequest"];
+export type TeamHubWebSiteAuthorization =
+  components["schemas"]["WebSiteAuthorization"];
+export type TeamHubWebSiteAuthorizationList =
+  components["schemas"]["WebSiteAuthorizationList"];
 export type TeamHubExternalAppKey = components["schemas"]["ExternalAppKey"];
 export type TeamHubExternalAppList = components["schemas"]["ExternalAppList"];
 export type TeamHubExternalProviderKeyStatus =
   components["schemas"]["ExternalProviderKeyStatus"];
 export type TeamHubExternalConnectionList =
   components["schemas"]["ExternalConnectionList"];
-export type TeamHubExternalConnectionWritePolicy =
-  components["schemas"]["ExternalConnectionWritePolicy"];
 export type TeamHubExternalConnectionAgentAccess =
   components["schemas"]["ExternalConnectionAgentAccess"];
 export type TeamHubExternalConnectionAgentAccessList =
@@ -321,6 +338,10 @@ type TeamHubMessageReactionsChangedPayload = Omit<
   components["schemas"]["MessageReactionsChangedPayload"],
   "kind"
 > & { kind: "message.reactions.changed" };
+type TeamHubMessageNoticeUpdatedPayload = Omit<
+  components["schemas"]["MessageNoticeUpdatedPayload"],
+  "kind"
+> & { kind: "message.notice.updated" };
 type TeamHubCardChangedPayload = Omit<
   components["schemas"]["CardChangedPayload"],
   "kind"
@@ -375,6 +396,7 @@ export type TeamHubRoomEvent = Omit<TeamHubGeneratedRoomEvent, "payload"> & {
     | TeamHubMessageHiddenPayload
     | TeamHubMessageThreadSummaryUpdatedPayload
     | TeamHubMessageReactionsChangedPayload
+    | TeamHubMessageNoticeUpdatedPayload
     | TeamHubRoomHistoryCompactedPayload
     | TeamHubRoomMemberSnapshotPayload
     | TeamHubRoomDeletedPayload
@@ -400,6 +422,7 @@ export type TeamHubTenant = components["schemas"]["Tenant"];
 export type TeamHubInvalidationResource =
   | "room"
   | "room-run-status"
+  | "room-background-tasks"
   | "directory"
   | "agents"
   | "another-me"
@@ -415,6 +438,13 @@ export interface TeamHubResourceInvalidation {
   id: string;
   resource: TeamHubInvalidationResource;
   room_seq?: number;
+  tenant_id: string;
+}
+
+export interface TeamHubRoomResync {
+  reason: "replay_limit";
+  room_id: string;
+  room_seq: number;
   tenant_id: string;
 }
 

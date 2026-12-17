@@ -72,39 +72,45 @@ type piExecution struct {
 
 // piTurnState is what the event stream has taught the turn so far.
 type piTurnState struct {
-	loopEnded                bool
-	active                   bool
-	stopping                 bool
-	running                  bool
-	sawAssistant             bool
-	aborted                  bool
-	compactionAbortRequested bool
-	settleAborted            bool
-	lengthTruncated          bool
-	requestMaxTokens         int
-	failure                  string
-	failureCode              string
-	diagnostics              RuntimeFailureDiagnostics
-	output                   string
-	textID                   string
-	filter                   piMarkupFilter
-	anonymousComposition     int
-	messageGen               int
-	compositions             []piComposition
-	openExecutions           map[string]piExecution
-	thinkingOpen             bool
-	sawThinkingDelta         bool
-	thinkingClosed           bool
-	usage                    map[string]TokenCount
-	lastUsage                map[string]TokenCount
-	compactions              int64
-	turnIndex                int
-	sawTurnStart             bool
-	deferredToolsLoaded      bool
-	pendingKVCache           *piKVCacheMeta
-	transcriptOffset         int64
-	turnLinked               bool
-	deniedCallIDs            map[string]bool
+	loopEnded                 bool
+	active                    bool
+	stopping                  bool
+	running                   bool
+	sawAssistant              bool
+	aborted                   bool
+	compactionAbortRequested  bool
+	settleAborted             bool
+	modelPending              bool
+	prefillPending            bool
+	prefillActive             bool
+	lengthTruncated           bool
+	assistantStopReason       string
+	requestMaxTokens          int
+	failure                   string
+	failureCode               string
+	diagnostics               RuntimeFailureDiagnostics
+	output                    string
+	textID                    string
+	filter                    piMarkupFilter
+	anonymousComposition      int
+	messageGen                int
+	compositions              []piComposition
+	openExecutions            map[string]piExecution
+	thinkingOpen              bool
+	sawThinkingDelta          bool
+	thinkingClosed            bool
+	usage                     map[string]TokenCount
+	lastUsage                 map[string]TokenCount
+	compactions               int64
+	turnIndex                 int
+	sawTurnStart              bool
+	deferredToolsLoaded       bool
+	pendingKVCache            *piKVCacheMeta
+	kvRequestIndex            int
+	incompleteResponseRetries int
+	transcriptOffset          int64
+	turnLinked                bool
+	deniedCallIDs             map[string]bool
 }
 
 func newPiTurn(runCtx context.Context, cancel context.CancelFunc, p *piProcess, reused bool, fence releaseFence, logger *slog.Logger) *piTurn {
@@ -226,6 +232,9 @@ func (t *piTurn) markSettled(aborted bool) {
 	defer t.mu.Unlock()
 	t.active = false
 	if aborted && t.failure == "" {
+		// A settle alone cannot confirm which request stopped. A previous
+		// tool call may already have set sawAssistant on this turn.
+		t.modelPending = false
 		t.aborted = true
 		t.failure = "Pi aborted the turn"
 	}
@@ -246,7 +255,9 @@ func (t *piTurn) resetForContinuation() {
 	t.settledClosed = false
 	t.compactionAbortRequested = false
 	t.settleAborted = false
+	t.modelPending = false
 	t.sawAssistant = false
+	t.assistantStopReason = ""
 	t.lengthTruncated = false
 	t.requestMaxTokens = 0
 	t.turnIndex = 0
@@ -380,6 +391,9 @@ func (t *piTurn) observeProviderRequest(payload string) {
 	}
 	t.mu.Lock()
 	active := t.active && !t.stopping
+	t.modelPending = active && len(t.openExecutions) == 0
+	t.prefillPending = active && len(t.openExecutions) == 0
+	t.prefillActive = false
 	if meta.RequestMaxTokens > 0 {
 		t.requestMaxTokens = meta.RequestMaxTokens
 	} else {
@@ -395,6 +409,50 @@ func (t *piTurn) observeProviderRequest(payload string) {
 	if active {
 		t.emit(Event{Kind: EventAwaitingModel, ObservedAt: time.Now()})
 	}
+}
+
+// maxPrefillProgressCounter matches the Runner Gateway schema safe-integer ceiling.
+const maxPrefillProgressCounter int64 = 9007199254740991
+
+func (t *piTurn) observePrefillProgress(payload string) {
+	var meta piPrefillProgressMeta
+	if json.Unmarshal([]byte(payload), &meta) != nil {
+		return
+	}
+	if meta.Stage != "queued" && meta.Stage != "prefilling" {
+		return
+	}
+	t.mu.Lock()
+	eligible := t.active && !t.stopping && t.prefillPending && len(t.openExecutions) == 0 &&
+		!t.strataPinActive && normalizePiLocalEngine(t.localEngine) == "polystrata"
+	if eligible {
+		t.prefillActive = meta.Stage == "prefilling"
+	}
+	t.mu.Unlock()
+	if !eligible {
+		return
+	}
+	progress := &PrefillProgress{Stage: meta.Stage}
+	if meta.Stage == "prefilling" {
+		if meta.PrefillTotal > 0 && meta.PrefillTotal <= maxPrefillProgressCounter &&
+			meta.PrefillDone >= 0 && meta.PrefillDone <= maxPrefillProgressCounter {
+			progress.Total = meta.PrefillTotal
+			progress.Done = min(meta.PrefillDone, progress.Total)
+			if meta.CachedTokens > 0 && meta.CachedTokens <= maxPrefillProgressCounter {
+				progress.Cached = meta.CachedTokens
+			}
+			var pct int
+			if meta.Percent != nil {
+				pct = min(99, max(0, *meta.Percent))
+			} else {
+				pct = int(min(99, max(0, (progress.Done*100)/progress.Total)))
+			}
+			progress.Percent = &pct
+		} else if meta.CachedTokens > 0 && meta.CachedTokens <= maxPrefillProgressCounter {
+			progress.Cached = meta.CachedTokens
+		}
+	}
+	t.emit(Event{Kind: EventPrefillProgress, PrefillProgress: progress, ObservedAt: time.Now()})
 }
 
 func (t *piTurn) observeCompactionFailure(payload string) {
@@ -422,6 +480,37 @@ func (t *piTurn) observeCompactionFailure(payload string) {
 	if t.failure == "" || !t.sawAssistant {
 		t.failure = detail
 	}
+}
+
+func (t *piTurn) admitIncompleteResponseRetry(payload string) piIncompleteResponseRetryVerdict {
+	var meta piIncompleteResponseRetryMeta
+	if json.Unmarshal([]byte(payload), &meta) != nil {
+		return piIncompleteResponseRetryVerdict{Allow: false}
+	}
+	maxRun := meta.MaxRunRetries
+	if maxRun <= 0 {
+		return piIncompleteResponseRetryVerdict{Allow: false}
+	}
+	t.mu.Lock()
+	active := t.active && !t.stopping && (t.runCtx == nil || t.runCtx.Err() == nil)
+	if !active || t.incompleteResponseRetries >= maxRun {
+		count := t.incompleteResponseRetries
+		t.mu.Unlock()
+		return piIncompleteResponseRetryVerdict{Allow: false, RunAttempt: count}
+	}
+	t.incompleteResponseRetries++
+	runAttempt := t.incompleteResponseRetries
+	t.mu.Unlock()
+	t.requests.ready("", time.Now())
+	t.timing(
+		"pi.incomplete_response_retry",
+		"attempt", meta.Attempt,
+		"max_retries", meta.MaxRetries,
+		"run_attempt", runAttempt,
+		"max_run_retries", maxRun,
+		"had_tool_calls", meta.HadToolCalls,
+	)
+	return piIncompleteResponseRetryVerdict{Allow: true, RunAttempt: runAttempt}
 }
 
 // steerRefusal names the turn now bound to the process, if any.
