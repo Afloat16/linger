@@ -56,6 +56,9 @@ export function MoveFolderPickerDialog({
     () => createFolderModel(availableFolders),
     [availableFolders],
   );
+  const validTarget =
+    targetId === rootId ||
+    availableFolders.some((folder) => folder.id === targetId);
   const normalizedQuery = query.trim().toLocaleLowerCase();
   const searchResults: MoveFolder[] = [];
   if (normalizedQuery) {
@@ -97,7 +100,7 @@ export function MoveFolderPickerDialog({
             {t(commonMessages.cancel)}
           </Button>
           <Button
-            disabled={targetId === currentTargetId}
+            disabled={!validTarget || targetId === currentTargetId}
             onClick={() => onMove(targetId)}
             tone="primary"
           >
