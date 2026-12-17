@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from "vitest";
 import {
+  clearGlobalSearchQueries,
   recordGlobalSearchQuery,
   readGlobalSearchStore,
 } from "./global-search-recent";
@@ -53,4 +54,16 @@ it("avoids repeated synchronous writes for an unchanged head", () => {
   expect(write).not.toHaveBeenCalled();
   recordGlobalSearchQuery("tenant", "ONE");
   expect(write).toHaveBeenCalledOnce();
+});
+
+it("clears only the active tenant without rewriting a full store", () => {
+  seed(["one"]);
+  const write = vi
+    .spyOn(Storage.prototype, "setItem")
+    .mockImplementation(() => {
+      throw Error("quota");
+    });
+  expect(clearGlobalSearchQueries("tenant").queries).toEqual([]);
+  expect(localStorage.getItem(key)).toBeNull();
+  expect(write).not.toHaveBeenCalled();
 });

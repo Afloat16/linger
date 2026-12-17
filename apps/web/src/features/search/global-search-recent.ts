@@ -125,10 +125,12 @@ export function removeGlobalSearchQuery(tenantId: string, query: string) {
 }
 
 export function clearGlobalSearchQueries(tenantId: string) {
-  return writeGlobalSearchStore(tenantId, {
-    ...readGlobalSearchStore(tenantId),
-    queries: [],
-  });
+  try {
+    window.localStorage.removeItem(storageKey(tenantId));
+  } catch {
+    // Clearing the visible list should still work if storage becomes unavailable.
+  }
+  return emptyStore();
 }
 
 /** Anything unexpected in the stored value reads as empty. */
