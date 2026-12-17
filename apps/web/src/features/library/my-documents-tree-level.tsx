@@ -85,7 +85,7 @@ interface TreeLevelInput {
   onToggle: (folderId: string) => void;
   onTrashDocument: (document: TeamHubDocumentTreeSummary) => void;
   parentId: string | undefined;
-  pendingUploads: readonly PendingDocumentUpload[];
+  uploadsByParent: Map<string | undefined, PendingDocumentUpload[]>;
   revealDocumentId: string | null;
   renamingFolder: { id: string; name: string } | null;
   /** Words the menus and labels in the language on screen. */
@@ -203,10 +203,16 @@ function moveFromDrag(
 
 /** Renders one level of the personal tree, then the uploads queued into it. */
 export function renderTreeLevel(
-  input: Omit<TreeLevelInput, "childrenByParent">,
+  input: Omit<TreeLevelInput, "childrenByParent" | "uploadsByParent"> & {
+    pendingUploads: readonly PendingDocumentUpload[];
+  },
 ): ReactNode[] {
   return renderLevel({
     ...input,
+    uploadsByParent: groupByParent(
+      input.pendingUploads,
+      (upload) => upload.parentId,
+    ),
     childrenByParent: groupByParent(input.items, (item) => item.parent_id),
   });
 }
@@ -219,10 +225,8 @@ function renderLevel(input: TreeLevelInput): ReactNode[] {
         ? renderFolderNode(item, input)
         : renderDocumentNode(item, input),
     );
-  const uploads = input.pendingUploads.flatMap((upload) =>
-    upload.parentId === input.parentId
-      ? [renderUploadNode(upload, input.t)]
-      : [],
+  const uploads = (input.uploadsByParent.get(input.parentId) ?? []).map(
+    (upload) => renderUploadNode(upload, input.t),
   );
   return [...nodes, ...uploads];
 }
