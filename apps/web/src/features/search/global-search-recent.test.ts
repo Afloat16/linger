@@ -1,6 +1,9 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from "vitest";
-import { readGlobalSearchStore } from "./global-search-recent";
+import {
+  recordGlobalSearchQuery,
+  readGlobalSearchStore,
+} from "./global-search-recent";
 const key = "global-search-recent.v2:tenant";
 function seed(queries: unknown[]) {
   localStorage.setItem(key, JSON.stringify({ queries }));
@@ -41,4 +44,13 @@ it("retains the newest spelling before applying the cap", () => {
     "g",
     "h",
   ]);
+});
+
+it("avoids repeated synchronous writes for an unchanged head", () => {
+  seed(["one"]);
+  const write = vi.spyOn(Storage.prototype, "setItem");
+  recordGlobalSearchQuery("tenant", " one ");
+  expect(write).not.toHaveBeenCalled();
+  recordGlobalSearchQuery("tenant", "ONE");
+  expect(write).toHaveBeenCalledOnce();
 });

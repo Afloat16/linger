@@ -103,7 +103,7 @@ function writeGlobalSearchStore(tenantId: string, store: GlobalSearchStore) {
 export function recordGlobalSearchQuery(tenantId: string, query: string) {
   const text = query.trim();
   const store = readGlobalSearchStore(tenantId);
-  if (!text) return store;
+  if (!text || store.queries[0] === text) return store;
   const normalized = text.toLocaleLowerCase();
   return writeGlobalSearchStore(tenantId, {
     ...store,
