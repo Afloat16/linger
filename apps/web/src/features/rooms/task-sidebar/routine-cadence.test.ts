@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { vi, describe, expect, it } from "vitest";
 
 import {
   cadenceFromDraft,
@@ -7,6 +7,8 @@ import {
   dayHeading,
   emptyRoutineDraft,
   formatWhen,
+  formatHour,
+  formatClock,
 } from "./routine-cadence";
 
 describe("editing a legacy Routine timezone", () => {
@@ -111,3 +113,14 @@ it.each(["", "24:00", "13:60", "09:", "NaN:30"])(
     );
   },
 );
+
+it("keeps the chosen wall clock on the US spring transition date", () => {
+  vi.useFakeTimers();
+  try {
+    vi.setSystemTime(new Date(2026, 2, 8, 12));
+    expect(formatClock(2, 30)).toBe("2:30 AM");
+    expect(formatHour(2)).toBe("2 AM");
+  } finally {
+    vi.useRealTimers();
+  }
+});

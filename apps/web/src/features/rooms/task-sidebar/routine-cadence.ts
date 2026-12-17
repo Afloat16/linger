@@ -205,20 +205,29 @@ export function formatWhen(value: string) {
   }).format(date);
 }
 
-/** A time of day such as "9:00 AM", in the language on screen. */
-export function formatClock(hour: number, minute: number) {
-  const date = new Date();
-  date.setHours(hour, minute, 0, 0);
-  return clockFormat().format(date);
+// A wall-clock choice is not an instant on today's date. A local DST gap
+// must not turn a scheduled 02:30 into a 03:30 label.
+const wallClocks = new Map<string, Intl.DateTimeFormat>();
+function wallClock(hour: number, minute?: number) {
+  const locale = formatLocale();
+  const key = locale + (minute === undefined ? "-hour" : "-minute");
+  let formatter = wallClocks.get(key);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(locale, {
+      hour: "numeric",
+      minute: minute === undefined ? undefined : "2-digit",
+      timeZone: "UTC",
+    });
+    wallClocks.set(key, formatter);
+  }
+  return formatter.format(Date.UTC(2024, 0, 1, hour, minute ?? 0));
 }
 
-/** A whole hour such as "9 AM", in the language on screen. */
+export function formatClock(hour: number, minute: number) {
+  return wallClock(hour, minute);
+}
 export function formatHour(hour: number) {
-  const date = new Date();
-  date.setHours(hour, 0, 0, 0);
-  return new Intl.DateTimeFormat(formatLocale(), { hour: "numeric" }).format(
-    date,
-  );
+  return wallClock(hour);
 }
 
 function clockFormat() {
