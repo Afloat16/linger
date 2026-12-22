@@ -226,51 +226,59 @@ func (q *Queries) GetCaptureTranscriptAcceptedOffset(ctx context.Context, id str
 }
 
 const getPendingCaptureQuickNotes = `-- name: GetPendingCaptureQuickNotes :one
-SELECT session.id, session.tenant_id, session.room_id, session.created_by_actor_id, session.status, session.created_at, session.updated_at, session.transcript_start_offset_ms, session.transcript_end_offset_ms, session.document_id, session.document_version_id, session.transcript_document_id, session.transcript_document_version_id, session.voice_session_id, session.transcript_integrity_lost, session.source_audio_document_id, session.source_audio_document_version_id, session.transcript_recovered_at, session.requested_transcript_start_offset_ms, session.voice_completion_attempts, session.voice_completion_failed_at, session.voice_completion_failure_code, session.staging_deleted_at, session.stop_requested_at, session.materialize_requested_at, session.materialize_attempts, session.materialize_retry_at, session.transcript_recovery_status, session.transcript_recovery_progress_ms, session.transcript_recovery_total_ms, session.transcript_recovery_failures, session.transcript_recovery_failure_code, session.transcript_recovery_retry_at, session.hidden_at, session.quick_notes_state, session.quick_notes
+SELECT session.id, session.tenant_id, session.room_id, session.created_by_actor_id, session.status, session.created_at, session.updated_at, session.transcript_start_offset_ms, session.transcript_end_offset_ms, session.document_id, session.document_version_id, session.transcript_document_id, session.transcript_document_version_id, session.voice_session_id, session.transcript_integrity_lost, session.source_audio_document_id, session.source_audio_document_version_id, session.transcript_recovered_at, session.requested_transcript_start_offset_ms, session.voice_completion_attempts, session.voice_completion_failed_at, session.voice_completion_failure_code, session.staging_deleted_at, session.stop_requested_at, session.materialize_requested_at, session.materialize_attempts, session.materialize_retry_at, session.transcript_recovery_status, session.transcript_recovery_progress_ms, session.transcript_recovery_total_ms, session.transcript_recovery_failures, session.transcript_recovery_failure_code, session.transcript_recovery_retry_at, session.hidden_at, session.quick_notes_state, session.quick_notes, coalesce(a.generation_language, '')::text AS output_language
 FROM capture_sessions session
+LEFT JOIN actors h ON h.tenant_id = session.tenant_id AND h.id = session.created_by_actor_id
+LEFT JOIN accounts a ON a.id = h.account_id
 WHERE session.id=$1 AND session.quick_notes_state='pending'
 `
 
-func (q *Queries) GetPendingCaptureQuickNotes(ctx context.Context, id string) (CaptureSession, error) {
+type GetPendingCaptureQuickNotesRow struct {
+	CaptureSession CaptureSession `json:"capture_session"`
+	OutputLanguage string         `json:"output_language"`
+}
+
+func (q *Queries) GetPendingCaptureQuickNotes(ctx context.Context, id string) (GetPendingCaptureQuickNotesRow, error) {
 	row := q.db.QueryRow(ctx, getPendingCaptureQuickNotes, id)
-	var i CaptureSession
+	var i GetPendingCaptureQuickNotesRow
 	err := row.Scan(
-		&i.ID,
-		&i.TenantID,
-		&i.RoomID,
-		&i.CreatedByActorID,
-		&i.Status,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-		&i.TranscriptStartOffsetMs,
-		&i.TranscriptEndOffsetMs,
-		&i.DocumentID,
-		&i.DocumentVersionID,
-		&i.TranscriptDocumentID,
-		&i.TranscriptDocumentVersionID,
-		&i.VoiceSessionID,
-		&i.TranscriptIntegrityLost,
-		&i.SourceAudioDocumentID,
-		&i.SourceAudioDocumentVersionID,
-		&i.TranscriptRecoveredAt,
-		&i.RequestedTranscriptStartOffsetMs,
-		&i.VoiceCompletionAttempts,
-		&i.VoiceCompletionFailedAt,
-		&i.VoiceCompletionFailureCode,
-		&i.StagingDeletedAt,
-		&i.StopRequestedAt,
-		&i.MaterializeRequestedAt,
-		&i.MaterializeAttempts,
-		&i.MaterializeRetryAt,
-		&i.TranscriptRecoveryStatus,
-		&i.TranscriptRecoveryProgressMs,
-		&i.TranscriptRecoveryTotalMs,
-		&i.TranscriptRecoveryFailures,
-		&i.TranscriptRecoveryFailureCode,
-		&i.TranscriptRecoveryRetryAt,
-		&i.HiddenAt,
-		&i.QuickNotesState,
-		&i.QuickNotes,
+		&i.CaptureSession.ID,
+		&i.CaptureSession.TenantID,
+		&i.CaptureSession.RoomID,
+		&i.CaptureSession.CreatedByActorID,
+		&i.CaptureSession.Status,
+		&i.CaptureSession.CreatedAt,
+		&i.CaptureSession.UpdatedAt,
+		&i.CaptureSession.TranscriptStartOffsetMs,
+		&i.CaptureSession.TranscriptEndOffsetMs,
+		&i.CaptureSession.DocumentID,
+		&i.CaptureSession.DocumentVersionID,
+		&i.CaptureSession.TranscriptDocumentID,
+		&i.CaptureSession.TranscriptDocumentVersionID,
+		&i.CaptureSession.VoiceSessionID,
+		&i.CaptureSession.TranscriptIntegrityLost,
+		&i.CaptureSession.SourceAudioDocumentID,
+		&i.CaptureSession.SourceAudioDocumentVersionID,
+		&i.CaptureSession.TranscriptRecoveredAt,
+		&i.CaptureSession.RequestedTranscriptStartOffsetMs,
+		&i.CaptureSession.VoiceCompletionAttempts,
+		&i.CaptureSession.VoiceCompletionFailedAt,
+		&i.CaptureSession.VoiceCompletionFailureCode,
+		&i.CaptureSession.StagingDeletedAt,
+		&i.CaptureSession.StopRequestedAt,
+		&i.CaptureSession.MaterializeRequestedAt,
+		&i.CaptureSession.MaterializeAttempts,
+		&i.CaptureSession.MaterializeRetryAt,
+		&i.CaptureSession.TranscriptRecoveryStatus,
+		&i.CaptureSession.TranscriptRecoveryProgressMs,
+		&i.CaptureSession.TranscriptRecoveryTotalMs,
+		&i.CaptureSession.TranscriptRecoveryFailures,
+		&i.CaptureSession.TranscriptRecoveryFailureCode,
+		&i.CaptureSession.TranscriptRecoveryRetryAt,
+		&i.CaptureSession.HiddenAt,
+		&i.CaptureSession.QuickNotesState,
+		&i.CaptureSession.QuickNotes,
+		&i.OutputLanguage,
 	)
 	return i, err
 }
@@ -320,6 +328,55 @@ func (q *Queries) LabelCaptureMeetingNotesMessage(ctx context.Context, arg Label
 		arg.RoomID,
 	)
 	return err
+}
+
+const listCaptureQuickNotesSpeech = `-- name: ListCaptureQuickNotesSpeech :many
+SELECT segment.id, segment.event_id, segment.voice_session_id, segment.capture_session_id, segment.media_epoch, segment.lane, segment.start_offset_ms, segment.end_offset_ms, segment.text, segment.normalized_text, segment.kind, segment.accepted_at, segment.speaker_id, segment.seq, segment.superseded_at FROM voice_transcript_segments segment
+JOIN capture_sessions capture ON capture.id=segment.capture_session_id
+WHERE capture.id=$1 AND segment.lane='live'
+  AND segment.start_offset_ms >= capture.requested_transcript_start_offset_ms
+  AND segment.start_offset_ms < coalesce(capture.transcript_end_offset_ms,
+    capture.transcript_start_offset_ms+(SELECT max(span.end_offset_ms)
+      FROM capture_media_ranges span WHERE span.capture_session_id=capture.id))
+ORDER BY segment.start_offset_ms,segment.end_offset_ms,segment.id
+`
+
+// A worker may run after archive recovery. Original live speech remains
+// available for the early card even if replaced in the final transcript.
+func (q *Queries) ListCaptureQuickNotesSpeech(ctx context.Context, id string) ([]VoiceTranscriptSegment, error) {
+	rows, err := q.db.Query(ctx, listCaptureQuickNotesSpeech, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []VoiceTranscriptSegment{}
+	for rows.Next() {
+		var i VoiceTranscriptSegment
+		if err := rows.Scan(
+			&i.ID,
+			&i.EventID,
+			&i.VoiceSessionID,
+			&i.CaptureSessionID,
+			&i.MediaEpoch,
+			&i.Lane,
+			&i.StartOffsetMs,
+			&i.EndOffsetMs,
+			&i.Text,
+			&i.NormalizedText,
+			&i.Kind,
+			&i.AcceptedAt,
+			&i.SpeakerID,
+			&i.Seq,
+			&i.SupersededAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listCaptureTranscriptSegments = `-- name: ListCaptureTranscriptSegments :many
@@ -425,7 +482,7 @@ func (q *Queries) ListLiveKitCaptureCompletionSegments(ctx context.Context, id s
 const markCaptureQuickNotesPending = `-- name: MarkCaptureQuickNotesPending :exec
 UPDATE capture_sessions
 SET quick_notes_state='pending', quick_notes=NULL
-WHERE id=$1
+WHERE id=$1 AND quick_notes_state IS NULL
 `
 
 // Its completion Message promised quick notes; the job writes them.
@@ -434,10 +491,11 @@ func (q *Queries) MarkCaptureQuickNotesPending(ctx context.Context, id string) e
 	return err
 }
 
-const settleCaptureQuickNotes = `-- name: SettleCaptureQuickNotes :execrows
+const settleCaptureQuickNotes = `-- name: SettleCaptureQuickNotes :one
 UPDATE capture_sessions
-SET quick_notes_state=$1, quick_notes=$2, updated_at=now()
+SET quick_notes_state=$1, quick_notes=$2, updated_at=clock_timestamp()
 WHERE id=$3 AND quick_notes_state='pending'
+RETURNING status
 `
 
 type SettleCaptureQuickNotesParams struct {
@@ -447,10 +505,28 @@ type SettleCaptureQuickNotesParams struct {
 }
 
 // Writes the notes (ready) or gives up (failed) once, while they are pending.
-func (q *Queries) SettleCaptureQuickNotes(ctx context.Context, arg SettleCaptureQuickNotesParams) (int64, error) {
-	result, err := q.db.Exec(ctx, settleCaptureQuickNotes, arg.State, arg.Notes, arg.ID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+func (q *Queries) SettleCaptureQuickNotes(ctx context.Context, arg SettleCaptureQuickNotesParams) (string, error) {
+	row := q.db.QueryRow(ctx, settleCaptureQuickNotes, arg.State, arg.Notes, arg.ID)
+	var status string
+	err := row.Scan(&status)
+	return status, err
+}
+
+const startRecoveringCaptureQuickNotes = `-- name: StartRecoveringCaptureQuickNotes :one
+UPDATE capture_sessions capture SET quick_notes_state='pending'
+WHERE capture.id=$1 AND capture.status='recovering' AND capture.quick_notes_state IS NULL
+  AND EXISTS (SELECT 1 FROM voice_transcript_segments segment
+    WHERE segment.capture_session_id=capture.id AND segment.lane='live'
+      AND segment.start_offset_ms >= capture.requested_transcript_start_offset_ms
+      AND segment.start_offset_ms < coalesce(capture.transcript_end_offset_ms,
+        capture.transcript_start_offset_ms+(SELECT max(span.end_offset_ms)
+          FROM capture_media_ranges span WHERE span.capture_session_id=capture.id)))
+RETURNING capture.id
+`
+
+// An early card and the normal document delivery must never both promise notes.
+func (q *Queries) StartRecoveringCaptureQuickNotes(ctx context.Context, id string) (string, error) {
+	row := q.db.QueryRow(ctx, startRecoveringCaptureQuickNotes, id)
+	err := row.Scan(&id)
+	return id, err
 }

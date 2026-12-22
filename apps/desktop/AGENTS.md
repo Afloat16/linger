@@ -379,8 +379,13 @@ Gateway and runs Agents. The daemon exits with the app.
   `PolyStrata` / `Strata`, carrying `engineLabel` as its tooltip) whenever 2+
   distinct engines appear or an accelerated engine is listed, Best fit / Fastest
   / fidelity chips, and small Quality and Speed bars from the kit's numbers; a
-  model that cannot fit is dimmed with what it needs ("Needs 96 GB of memory",
-  rounded up to a common memory size, of which a model may use three quarters).
+  model that cannot fit is dimmed with its structured reason (`GPU_UNSUPPORTED`,
+  `DRIVER_UPDATE_REQUIRED`, `DISK_INSUFFICIENT`, discrete GPU VRAM size when
+  `memoryKind === "vram"`, or system/unified memory rounded up to a common tier
+  of which a model may use three quarters, with 6% tolerance for hardware- or
+  iGPU-reserved host RAM so a 64 GB machine at ~63.4 GiB never reports needing
+  64 GB). When local models are ineligible, held, or have no fitting catalog
+  model, Change stays hidden and disabled and any open model sheet closes.
   Step 4 names the accelerated engine (e.g. "Downloading PolyStrata engine")
   while downloading it. Setup's words name no operating system except
   where a step is truly specific to one (the macOS permissions). A pick other than the kit's is priced again for
@@ -1097,7 +1102,17 @@ Gateway and runs Agents. The daemon exits with the app.
   daemon's log records, when present, or the `panic:` line for a Go panic.
   A synchronous launch failure logs the error as `computer_daemon.launch_failed`.
   Invalid launch arguments are reported without their values.
-  New folders or a new name restart the daemon once tasks finish.
+  New folders, a new name, or a Desktop `updateChannel` change that alters
+  the resolved `LINGER_LOCALMODELS_UPDATE_CHANNEL` (`beta`/`canary` -> `next`,
+  `stable` -> `stable`, honoring explicit env overrides) restart the daemon
+  once tasks finish (`update.channel_changed` emitted by `IPC.updateSetChannel`).
+  Before writing `computer/config.json` on launch or restart (strictly after
+  stopping any running daemon), `ComputerDaemonModule` awaits
+  `LocalServerModule.reconcileLocalmodelsRuntimeEnvironment` so persisted
+  `config.runtimeEnvironment` paths are reconciled against `distribution.json`
+  and `active.json` for the effective channel (retiring disallowed `next` kits
+  so later restarts cannot resurrect them, while preserving working prior kit
+  paths on Shell upgrades until the newly bundled kit is unpacked).
   On macOS it writes `{"type":"hello","features":["permissions.v1"]}` to
   the daemon's stdin after spawn and answers `permission.request` lines with
   `permission.response` from `src/main/system-permissions.ts` (the app's
@@ -1582,8 +1597,11 @@ building a package.
 
 ## V2 Modular Incremental Updates
 
-- Desktop supports V2 2+1 split-bundle updates (`web` + `backend` + shared
-  `node-native-deps`) alongside full Shell updates, managed by
+- Desktop supports V2 modular split-bundle updates (`web` + `backend` + shared
+  `node-native-deps`, plus optional externally hosted `localmodels` and
+  `localmodels-python` entries derived from `apps/desktop/distribution/*.json`
+  and recorded in `seed-manifest.json` / `LocalReleaseDescriptor.modules`)
+  alongside full Shell updates, managed by
   `BundleStoreModule` (`bundle-store.ts`), `BundleUpdaterModule`
   (`bundle-updater.ts`), `ReleaseOrchestratorModule` (`release-orchestrator.ts`),
   and `HealthWatchdogModule` (`health-watchdog.ts`).
@@ -1634,6 +1652,15 @@ building a package.
   window on entering `"applying"`, records a one-time `completedUpdate` notice
   across the post-commit renderer reload (exposed via `IPC.updateInfo`,
   filtered/cleared via `IPC.updateMarkChangelogSeen`, and cleared on rollback),
+  supports 3+1 dual-track localmodels hot-swapping (`BundleUpdaterModule`
+  stages changed `localmodels` / `localmodels-python` `.tgz` archives with
+  zero-upload HTTPS headers/redirects and persists signed `app-manifest.json(.sig)`
+  snapshots; pure `localmodels` releases auto-apply silently via
+  `ComputerDaemonModule.applyUnifiedLocalmodels` with zero overlay and zero
+  service restarts, while combined `web`/`backend` + `localmodels` updates apply
+  `localmodels` after `web`/`backend` commits in an isolated failure domain backed
+  by `state/localmodels-denylist.json` so a `localmodels` failure never rolls back
+  `web`/`backend`),
   treats `node-native-deps`-only updates as
   backend restarts, suspends `LocalServer` auto-recovery during
   transitions/rollbacks (`LocalServer.suspendRecovery()` also awaits bounded

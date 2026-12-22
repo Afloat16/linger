@@ -106,6 +106,13 @@ Go service owning Human HTTP/SSE, Agent callbacks, and active product state.
   `voice` (voice features), `imchannel` (network IM channel bindings, sealed
   credentials via `secretbox`, interactive pairing, and inbound/outbound Another
   Me routing), and the older feature packages.
+- `internal/document` owns Library batch moves and trash. The caller supplies
+  one view, the expected folder (omitted for root), and 1–500 unique Document
+  IDs. Recheck the entire selection in a single transaction. Personal moves
+  lock Document rows first, then acquire the full set of Document event locks
+  in canonical order before writing placement events. Moving in Shared
+  with me only changes the Human's private mappings. Trashing affects the
+  originals and must use the same lifecycle as single-Document trash.
 - `internal/store/queries`: sqlc SQL sources; generated files live in `internal/store`.
 - `internal/skill`: parses Skill Packages, resolves effective Skill sets, and
   reconciles the repository-level built-in Skill catalog into TeamHub.
@@ -458,6 +465,27 @@ Go service owning Human HTTP/SSE, Agent callbacks, and active product state.
   Notes, and the Meeting Wiki picks it up as any finalized recording. The
   Meetings browser still lists only recordings with audio. Without speech,
   integrity or coverage within the transcript wait, the Capture fails.
+- Archive transcript recovery keeps verified live speech outside each planned
+  interval. If a word crosses the start of an interval and cannot be clipped,
+  retry its first block without leading context before a full replay. For
+  conflicting archive blocks, try alternate cuts with word alignment first,
+  then keep the accepted left block and transcribe only the right block's
+  exact audio once. An empty or invalid replacement cannot certify the splice.
+  Each Capture gets at most three attempts including the first, with 5 s
+  and 15 s delays. A worker restart spends the interrupted attempt. Boundary
+  repairs share the current attempt. Older clients can wake pending work
+  but cannot reset the budget.
+- Starting recovery also queues completion for Direct Room Quick Notes.
+  When live speech exists, post one card using the original in-window live
+  rows even if recovery supersedes them before the notes job runs. Only
+  finalization delivers the files and exposes the meeting to Memory.
+  Success uses the repaired transcript. Exhaustion delivers available speech
+  with a partial-transcript notice and any known unresolved intervals. Keep
+  recovery failed and preserve actual coverage. Never enqueue a second
+  notes card at file delivery. Mark separately delivered Document cards with
+  `capture_id` so Web leaves them in chat. Only TeamHub supplies this ID and
+  forwards omit it. Settling Quick Notes advances the Capture update time
+  so Memory can discover a late title during incremental sync.
 - Voice: `TEAMHUB_VOICE_MEDIA` (`on` by default) builds the voice media plane
   over LiveKit; `off`, a missing `LINGER_SECRET_SEED`, or missing ffmpeg keep
   voice off (the last two log `voice.media_unavailable`) without stopping
@@ -710,15 +738,36 @@ registrable domain)` in `web_site_authorizations` (migration `00928`):
 - Delegated Connected App grants (`external_connection_agent_grants.write_policy`)
   enforce a 3-tier confirmation model (`internal/agentconnectedapps/access.go`):
   known reads (`readTools`, Composio `readOnlyHint` without destructive
-  hints/verbs, and read-only Linear GraphQL queries) run immediately, and safe
-  preparatory writes (`directWriteTools`) run unless `write_policy` is
-  `always_ask`; rememberable workspace writes (`workspaceWriteTools`) follow
-  `write_policy` (`auto` posts a card with `can_remember: true`, `always_allow`
-  runs immediately, `always_ask` posts without remember); strict actions
-  (`strictConfirmTools`, destructive hints/verbs, and all unlisted tools) always
-  require confirmation with `can_remember: false`. Approving a rememberable
-  `connector_write` card with `remember: true` updates `write_policy` to
-  `always_allow` atomically via `SetAgentConnectionWritePolicyInTx`.
+  hints/verbs, and read-only Linear/GitHub GraphQL queries via
+  `LINEAR_RUN_QUERY_OR_MUTATION` and `GITHUB_RUN_GRAPH_QL_QUERY`) run
+  immediately, and safe preparatory writes (`directWriteTools`) run unless
+  `write_policy` is `always_ask`; rememberable workspace writes
+  (`workspaceWriteTools`, plus argument-checked non-delete, non-`force`
+  `GITHUB_COMMIT_MULTIPLE_FILES` and non-DELETE `GOOGLECALENDAR_BATCH_EVENTS`)
+  follow `write_policy` (`auto` posts a card with `can_remember: true`,
+  `always_allow` runs immediately, `always_ask` posts without remember); strict
+  actions (`strictConfirmTools`, destructive hints/verbs, and all unlisted
+  tools) always require confirmation with `can_remember: false`. Approving a
+  rememberable `connector_write` card with `remember: true` updates
+  `write_policy` to `always_allow` atomically via
+  `SetAgentConnectionWritePolicyInTx` (forward-only: existing pending
+  `connector_write` cards are never auto-executed). Approving an already-active
+  connection on a `connection_auth` card may pass `remember: true` (signaled by
+  `can_remember_active: true`) to grant access and set `write_policy` to
+  `always_allow` atomically via `GrantAgentConnectionWithPolicyInTx`, while
+  sibling pending `connection_auth` cards settle asynchronously.
+  `LookupConnectorWriteDecisionReplay` replays an existing `connector_write`
+  card (or rejects mismatched retries with `409 idempotency_conflict`) under
+  `X-TeamHub-Operation-Id` even after `write_policy` flips to `always_allow`,
+  without reserving or persisting direct executions or read responses. Agents
+  can withdraw their own pending `connector_write` or `connection_auth` cards
+  via `POST /api/agent/v1/apps/confirmations/withdraw` (CLI:
+  `teamhub apps cancel-confirmation`), and an explicit Human Stop
+  (`CancelLocalRun`, setting `agent_local_runs.cancellation_requested = true`
+  for both `running` and `queued` Runs) synchronously blocks late approval or
+  card creation and expires remaining pending `connector_write` cards for that
+  Run with `status = 'expired'` and `result.outcome_code`
+  (`withdrawn_by_agent` or `stopped_by_user`).
 - Do not add write-only audit, event, or provenance tables. A new audit table
   needs a named product or compliance reader in the same pull request.
 - V2 upgrade write fence: when `TEAMHUB_WRITE_FENCE_FILE` is configured and the
@@ -727,6 +776,28 @@ registrable domain)` in `web_site_authorizations` (migration `00928`):
   header, and defers River background workers until the fence file is cleared so
   pre-commit rollbacks can restore a consistent database snapshot with zero
   lost writes.
+- `PUT /v0/account/generation-language` saves an explicit interface language
+  for the signed-in Account. A restored device choice only fills an unset
+  preference. Profile supplements, activity sync and Another Me's
+  `personal-profile show` use the owner's choice (English by default).
+  Wiki dispatch sends the Wiki owner's explicit choice to Node Services in
+  `X-Linger-Output-Language`. An unset preference leaves Wiki generation in
+  the source language. Changing the setting starts no jobs or revisions.
+  Each generated Profile revision records its output language separately from
+  the Account setting. A substantive update preserves unaffected prose if the
+  tags match and translates the full Profile if they differ. For an untagged
+  revision the same call infers the baseline language. The Agent reads
+  `current.language` and `current.translate_on_update` and echoes the selected
+  `output_language` on write. Changed prose from older clients that omit this
+  tag stays untagged until a later update can infer its language.
+  Human Markdown edits, timeline backfills and
+  source-only writes preserve the prior tag. No existing revisions are retagged.
+  Activity sync permits translation of read-only modules while preserving
+  their structure and verified timeline identities. `memory.md` stays English.
+  Only new Wiki pages and personal meeting summaries take the owner's current
+  setting. Published pages keep their language on subsequent updates.
+  Shared Quick Notes use the recording creator's setting at generation time
+  for the title, headings and bullets, falling back to the meeting language.
 - Temporary legacy Personal Profile timeline backfill
   (`internal/personalprofile/timeline_backfill.go`) runs a 10-minute sweep over
   online Another Me owners whose current revision has untyped timeline entries
@@ -815,3 +886,33 @@ newest_at]`, sampled newest first up to `600` bytes/message and `16 KiB`
   (`InvalidateRoomBackgroundTasks`, registered in `human-events.yaml`) hints to
   every origin/home Room (`ListTaskOriginRoomIDs`, excluding quiet Tasks)
   without adding origin `room_events` rows or locks.
+- Computer Use progress screenshots (`POST /api/agent/v1/computer/progress-screenshot`,
+  `internal/agentsendmessage/computer_screenshot.go`, `agentauth` action
+  `post_computer_screenshot`): accepts one multipart image upload
+  (`image/jpeg`, `image/png`, or `image/webp`, up to 5 MiB, verified by magic
+  bytes and SHA-256, with server-derived filename and an optional single-line
+  plain-text `summary` up to 120 runes that rejects URLs, `@mentions`, and
+  Markdown formatting; omitted `summary` posts image-only) from either a Room Meta (`room`) or
+  delegated Task (`task`) context without opening `send_message` to Tasks.
+  TeamHub locks `agent_registrations FOR UPDATE` before `AuthorizeInTx`
+  (preventing `FOR SHARE -> FOR UPDATE` upgrade deadlocks with concurrent `Send`
+  or parallel Operations), restricts delivery strictly to the Agent's direct
+  chat with its owner/sponsor (rejecting group Rooms, Threads, and non-owner
+  chats with `403`, so desktop screenshots never leak to other members or wake
+  other Agents), enforces a server-side 10 s minimum interval and
+  20-per-10-minute burst cap (`429 rate_limited`), omits Task document bindings
+  and `local_run_id`, and publishes an inline image attachment message with
+  `continues=true`.
+- Room presence (`POST /v0/rooms/{roomId}/presence`) accepts an optional JSON
+  body `{"intent": "browse" | "compose"}` (default `"browse"` when the body or
+  `intent` field is omitted, `400 INVALID_REQUEST` on malformed JSON, unknown
+  fields, or empty/null/unknown intent). `compose` uses a separate per-process
+  throttle (`roomComposePresence`) so active drafting penetrates the 15-second
+  browse throttle without affecting `roomPresence.recentlyPresent` /
+  `presentFor`, emits cursorless `realtime.ContextPrepareComposeKind`
+  (`context.prepare.compose`, keeping `Notification` fields unchanged for
+  rolling deploys) only when the Room has exactly one matched recipient and one
+  preparable Context (multi-Agent Rooms downgrade to browse-only
+  `ContextPrepareKind` even if only one Agent is active/preparable), and
+  streams SSE `event: context.prepare` with
+  `{"context_key": ..., "warm_prefix": true}`.

@@ -19,7 +19,11 @@ import {
 } from "electron";
 
 import { lingerHome } from "@linger/local-installation/home";
-import { isValidSemver } from "@linger/local-installation/localmodels-active";
+import {
+  ENV_DESKTOP_UPDATE_CHANNEL,
+  ENV_LOCALMODELS_UPDATE_CHANNEL,
+  isValidSemver,
+} from "@linger/local-installation/localmodels-active";
 
 import { matchLanguage, translator } from "../i18n/language.js";
 import { syncAboutPanelVersion } from "./about-panel.js";
@@ -565,6 +569,9 @@ async function main(lifecycle: AppLifecycle): Promise<void> {
       initialDaemon.appVersion || shellVersion,
     ),
     resolveProxy: (url) => session.defaultSession.resolveProxy(url),
+    reconcileLocalmodelsRuntime: async (ctx, env) => {
+      await localServer.reconcileLocalmodelsRuntimeEnvironment({ ctx, env });
+    },
     ...(devLocalmodels ? { devLocalmodels } : {}),
     ...(process.platform === "win32"
       ? { protect: protectWithDaemon(initialDaemon.daemonPath) }
@@ -881,6 +888,49 @@ async function main(lifecycle: AppLifecycle): Promise<void> {
         verifyServiceProcess: (service, expectedReleaseVersion) =>
           localServer.verifyServiceProcess(service, expectedReleaseVersion),
         verifyLocalIdentity: () => localServer.verifyLocalIdentity(),
+      });
+    },
+    applyLocalmodels: async (release) => {
+      const lmEntry = release.modules.localmodels;
+      if (!lmEntry || lmEntry.source === "shell") {
+        return { ok: true, noOp: true };
+      }
+      const signed = await bundleStore.readSignedManifestSnapshot(
+        release.appVersion,
+      );
+      if (!signed) {
+        return {
+          ok: false,
+          errorCode: "missing_manifest_snapshot",
+          error: `Signed app-manifest.json snapshot missing for ${release.appVersion}`,
+        };
+      }
+      const kitArchivePath = bundleStore.localmodelsArchivePath(
+        "localmodels",
+        lmEntry.artifactId,
+      );
+      const pyEntry = release.modules["localmodels-python"];
+      const pythonArchivePath =
+        pyEntry && pyEntry.source !== "shell"
+          ? bundleStore.localmodelsArchivePath(
+              "localmodels-python",
+              pyEntry.artifactId,
+            )
+          : undefined;
+      const ready = await computerDaemon.waitUntilReady(15_000);
+      if (!ready) {
+        return {
+          ok: false,
+          errorCode: "daemon_unavailable",
+          error: "Local computer daemon did not become ready in time",
+        };
+      }
+      return await computerDaemon.applyUnifiedLocalmodels({
+        appManifestRaw: signed.rawBytes.toString("utf8"),
+        appManifestSignature: signed.signature,
+        target: bundleTarget,
+        kitArchivePath,
+        ...(pythonArchivePath ? { pythonArchivePath } : {}),
       });
     },
     suspendAutoRecovery: (reason) => localServer.suspendRecovery(reason),
@@ -1392,6 +1442,14 @@ async function daemonEnv(
   const kitAutoUpdate = process.env.LINGER_LOCALMODELS_KIT_AUTO_UPDATE?.trim();
   if (kitAutoUpdate) {
     env.LINGER_LOCALMODELS_KIT_AUTO_UPDATE = kitAutoUpdate;
+  }
+  const kitUpdateChannel = process.env[ENV_LOCALMODELS_UPDATE_CHANNEL]?.trim();
+  if (kitUpdateChannel) {
+    env[ENV_LOCALMODELS_UPDATE_CHANNEL] = kitUpdateChannel;
+  }
+  const desktopUpdateChannel = process.env[ENV_DESKTOP_UPDATE_CHANNEL]?.trim();
+  if (desktopUpdateChannel) {
+    env[ENV_DESKTOP_UPDATE_CHANNEL] = desktopUpdateChannel;
   }
   if (toolsNodePath) env.LINGER_TOOLS_NODE_PATH = toolsNodePath;
   const toolsDir = computerToolsDirectory();

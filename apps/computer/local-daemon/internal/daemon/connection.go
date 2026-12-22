@@ -38,6 +38,7 @@ func (d *Daemon) runConnection(ctx context.Context, deviceIdentity transport.Ide
 	defer d.clearDiagnosticsStream(stream)
 	connectionCtx, cancelConnection := context.WithCancel(ctx)
 	defer d.cancelPreparedOperations("")
+	defer d.cancelRoomPrefixWarmup()
 	defer d.cancelProviderPrepares(providerPrepareAll, "connection_lost")
 	defer d.cancelSessionCompacts(sessionCompactAll, "connection_lost")
 	defer d.cancelModelInvokes("connection_lost")
@@ -171,8 +172,9 @@ func (d *Daemon) handleConnectionCommand(ctx, connectionCtx context.Context, str
 		if !d.welcomeSeen || command.ConnectionEpoch != d.connectionEpoch {
 			return errors.New("Provider preparation uses a stale connection epoch")
 		}
+		composeSeq := d.reserveProviderPrepareComposeSeq(command)
 		if err := dispatch.route(command, func() error {
-			return d.handleProviderPrepare(connectionCtx, stream, command)
+			return d.handleProviderPrepareWithComposeSeq(connectionCtx, stream, command, composeSeq)
 		}); err != nil {
 			return err
 		}
@@ -518,6 +520,20 @@ func (d *Daemon) UpdateRuntimeInventory(ctx context.Context, runtimes []string, 
 	}
 	d.inventoryMu.Lock()
 	previousDiagnostics := append(json.RawMessage(nil), d.runtimeDiagnostics...)
+	prevAntigravity, prevAntigravityOK := runtimeDiagnosticFor(previousDiagnostics, "antigravity")
+	currAntigravity, currAntigravityOK := runtimeDiagnosticFor(diagnostics, "antigravity")
+	if d.lastReadyAntigravityVersion == "" && prevAntigravityOK && prevAntigravity.Status == "ready" && prevAntigravity.Version != "" {
+		d.lastReadyAntigravityVersion = prevAntigravity.Version
+	}
+	lastReadyVersion := d.lastReadyAntigravityVersion
+	shouldInvalidate := antigravityInventoryChanged(previousDiagnostics, diagnostics, lastReadyVersion)
+	if currAntigravityOK && currAntigravity.Status == "ready" && currAntigravity.Version != "" {
+		d.lastReadyAntigravityVersion = currAntigravity.Version
+	} else if currAntigravityOK && currAntigravity.Status == "error" && currAntigravity.Version != "" && shouldInvalidate {
+		d.lastReadyAntigravityVersion = currAntigravity.Version
+	} else if !currAntigravityOK || currAntigravity.Status == "not_installed" || currAntigravity.Status == "incompatible" {
+		d.lastReadyAntigravityVersion = ""
+	}
 	d.runtimes = append([]string(nil), runtimes...)
 	d.runtimeDiagnostics = append(json.RawMessage(nil), diagnostics...)
 	if observations != nil {
@@ -528,7 +544,7 @@ func (d *Daemon) UpdateRuntimeInventory(ctx context.Context, runtimes []string, 
 	payload := append(json.RawMessage(nil), d.runtimeDiagnostics...)
 	d.inventoryMu.Unlock()
 
-	if antigravityInventoryChanged(previousDiagnostics, diagnostics) {
+	if shouldInvalidate {
 		d.InvalidateAntigravityResidents("credentials_changed")
 	}
 
@@ -583,16 +599,35 @@ func runtimeDiagnosticFor(raw json.RawMessage, runtimeType string) (runtimeDiagn
 	return runtimeDiagnosticSummary{}, false
 }
 
-func antigravityInventoryChanged(previous, next json.RawMessage) bool {
+func antigravityInventoryChanged(previous, next json.RawMessage, lastReadyVersion string) bool {
 	prev, prevOK := runtimeDiagnosticFor(previous, "antigravity")
 	curr, currOK := runtimeDiagnosticFor(next, "antigravity")
 	if !prevOK && !currOK {
 		return false
 	}
-	if prev.Status != curr.Status {
+	if !prevOK || !currOK {
 		return true
 	}
-	return prev.Status == "ready" && prev.Version != curr.Version
+	if prev.Status != curr.Status {
+		if (prev.Status == "ready" && curr.Status == "error") || (prev.Status == "error" && curr.Status == "ready") {
+			// Transient diagnostic timeouts or errors must not evict warm
+			// residents unless a changed executable version is observed.
+			knownReadyVersion := lastReadyVersion
+			if knownReadyVersion == "" && prev.Status == "ready" {
+				knownReadyVersion = prev.Version
+			}
+			return knownReadyVersion != "" && curr.Version != "" && knownReadyVersion != curr.Version
+		}
+		return true
+	}
+	switch prev.Status {
+	case "ready":
+		return prev.Version != curr.Version
+	case "error":
+		return lastReadyVersion != "" && curr.Version != "" && lastReadyVersion != curr.Version
+	default:
+		return false
+	}
 }
 
 func (d *Daemon) runtimeInventoryWithRevision() ([]string, json.RawMessage, []transport.RegistrationObservation, uint64) {

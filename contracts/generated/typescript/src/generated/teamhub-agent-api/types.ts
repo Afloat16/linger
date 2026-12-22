@@ -1069,6 +1069,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/agent/v1/computer/progress-screenshot": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Post a throttled Computer Use progress screenshot to the owner's direct chat.
+     * @description Posts a single image attachment message (with an optional short single-line plain-text summary written in the user's language) and continues=true into the authenticated Agent's direct chat with its owner (either directly from a Room Meta context or from a delegated Task whose work Room is that direct chat). Group Rooms, Threads, Document contexts, URLs, @mentions, and Markdown formatting in summary are rejected, and TeamHub enforces a server-side minimum interval and window cap per Agent.
+     */
+    post: operations["postAgentComputerProgressScreenshot"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/agent/v1/apps/tools/bind": {
     parameters: {
       query?: never;
@@ -1097,6 +1117,23 @@ export interface paths {
     put?: never;
     /** Select a delegated account or post a connection authorization card in the current chat. */
     post: operations["resolveConnectorAccount"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/agent/v1/apps/confirmations/withdraw": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Withdraw a pending connected-app confirmation or authorization card created by this Agent context. */
+    post: operations["withdrawConnectorConfirmation"];
     delete?: never;
     options?: never;
     head?: never;
@@ -1578,6 +1615,8 @@ export interface components {
       content: string;
       /** @description Stable unified Document ID. The referenced Document must have an active Context Binding or Room/message share source for this Room; the reference never grants access by itself. */
       document_id: components["schemas"]["Id"];
+      /** @description TeamHub-only recording delivery marker on a Document card. Keep these files in the conversation without opening the side panel, even if notes arrived earlier. */
+      capture_id?: components["schemas"]["Id"];
       /**
        * @description Optional presentation intent. inline preserves an in-text @Document reference; card presents a delivered Document with the shared Human/Agent Document card; canvas presents the card and asks clients viewing the Room live to open the Document in the side panel. Omitted values remain inline for historical compatibility.
        * @enum {string}
@@ -1631,7 +1670,7 @@ export interface components {
       entry_document_version_id?: components["schemas"]["Id"];
       preview_items?: components["schemas"]["ArtifactTreePreviewItem"][];
     } & (unknown | unknown);
-    /** @description A finished recording's quick notes, which TeamHub writes from its transcript after posting the recording and transcript. Clients read them from the Capture's quick_notes. Only TeamHub creates it. */
+    /** @description A recording's quick notes. TeamHub may post this segment before the recording and transcript when recovering speech. Clients read the Capture's quick_notes. Only TeamHub creates it. */
     MeetingNotesSegment: {
       /**
        * @description discriminator enum property added by openapi-typescript
@@ -1780,6 +1819,7 @@ export interface components {
       | "unauthenticated"
       | "forbidden"
       | "not_found"
+      | "conflict"
       | "version_conflict"
       | "artifact_path_conflict"
       | "artifact_version_conflict"
@@ -1808,6 +1848,7 @@ export interface components {
       | "invalid_tool_arguments"
       | "provider_auth_failed"
       | "provider_rate_limited"
+      | "rate_limited"
       | "provider_unavailable"
       | "tool_execution_failed"
       | "incomplete_response"
@@ -1963,8 +2004,14 @@ export interface components {
      */
     Timestamp: string;
     AgentPersonalProfileResponse: {
+      /** @description The owner's language tag for Profile prose, including the first revision. */
+      output_language?: string;
       /** @description The current revision, or null when the owner has no Personal Profile yet. */
       current: {
+        /** @description Whether a substantive update must translate all prose. Absent when the revision has no language tag. */
+        translate_on_update?: boolean;
+        /** @description Language of this revision, absent when unknown. Compare with output_language on a substantive update. */
+        language?: string;
         revision_id: components["schemas"]["Id"];
         profile: components["schemas"]["PersonalProfileDocument"];
         /** @description The Markdown TeamHub rendered from profile; edit profile, not this. */
@@ -1988,6 +2035,11 @@ export interface components {
     };
     AgentPersonalProfileWriteRequest: {
       invocation_id: components["schemas"]["AgentInvocationId"];
+      /**
+       * @description The output_language used to draft this revision. Older clients may omit it.
+       * @enum {string}
+       */
+      language?: "en" | "zh-CN";
       /** @description The current revision this write replaces. Omit only when the owner has no Personal Profile yet; a different current revision is a conflict. */
       base_revision_id?: components["schemas"]["Id"];
       /** @description The complete new Personal Profile document; it replaces the whole Profile. */
@@ -5183,6 +5235,53 @@ export interface operations {
       default: components["responses"]["InternalError"];
     };
   };
+  postAgentComputerProgressScreenshot: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "multipart/form-data": {
+          /** @description Strict JSON metadata object (at most 16 KiB) sent before the file part: invocation_id, media_type (image/jpeg, image/png, or image/webp), size_bytes (1..5242880), sha256 (64 lowercase hex), optional filename (validated; stored name is server-derived), and optional summary (single-line plain text up to 120 runes, no URLs, @mentions, or Markdown syntax; omit for image-only). */
+          metadata: string;
+          /**
+           * Format: binary
+           * @description Raw screenshot image bytes, filename "screenshot", at most 5 MiB.
+           */
+          file: string;
+        };
+      };
+    };
+    responses: {
+      /** @description Screenshot message committed or replayed idempotently. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            accepted: boolean;
+            room_id: string;
+            message_id: string;
+            document_id: string;
+            document_version_id: string;
+            replayed: boolean;
+          };
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthenticated"];
+      403: components["responses"]["Forbidden"];
+      409: components["responses"]["Conflict"];
+      413: components["responses"]["PayloadTooLarge"];
+      429: components["responses"]["TooManyRequests"];
+      503: components["responses"]["ServiceUnavailable"];
+      default: components["responses"]["InternalError"];
+    };
+  };
   bindConnectorTools: {
     parameters: {
       query?: never;
@@ -5317,6 +5416,78 @@ export interface operations {
         content?: never;
       };
       /** @description An authorization dependency is unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  withdrawConnectorConfirmation: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          interaction_id: string;
+        };
+      };
+    };
+    responses: {
+      /** @description The pending card was withdrawn (or was already withdrawn by the Agent). */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            /** @enum {string} */
+            status: "withdrawn";
+            interaction_id: string;
+          };
+        };
+      };
+      /** @description Invalid withdrawal request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Invalid Agent identity */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Card belongs to another Agent, Room, or Task context */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Interaction not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Interaction is no longer pending */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Confirmation withdrawal temporarily unavailable */
       503: {
         headers: {
           [name: string]: unknown;

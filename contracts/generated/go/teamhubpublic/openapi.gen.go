@@ -2018,6 +2018,24 @@ func (e ExternalProviderKeyStatusSource) Valid() bool {
 	}
 }
 
+// Defines values for GenerationLanguageRequestLanguage.
+const (
+	En   GenerationLanguageRequestLanguage = "en"
+	ZhCN GenerationLanguageRequestLanguage = "zh-CN"
+)
+
+// Valid indicates whether the value is a known member of the GenerationLanguageRequestLanguage enum.
+func (e GenerationLanguageRequestLanguage) Valid() bool {
+	switch e {
+	case En:
+		return true
+	case ZhCN:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GoogleCalendarAccessRole.
 const (
 	GoogleCalendarAccessRoleOwner  GoogleCalendarAccessRole = "owner"
@@ -2114,6 +2132,24 @@ func (e IMChannelRuntimeStatus) Valid() bool {
 	case IMChannelRuntimeStatusError:
 		return true
 	case IMChannelRuntimeStatusStarting:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for LibraryDocumentSelectionView.
+const (
+	LibraryDocumentSelectionViewOwned  LibraryDocumentSelectionView = "owned"
+	LibraryDocumentSelectionViewShared LibraryDocumentSelectionView = "shared"
+)
+
+// Valid indicates whether the value is a known member of the LibraryDocumentSelectionView enum.
+func (e LibraryDocumentSelectionView) Valid() bool {
+	switch e {
+	case LibraryDocumentSelectionViewOwned:
+		return true
+	case LibraryDocumentSelectionViewShared:
 		return true
 	default:
 		return false
@@ -6499,25 +6535,43 @@ func (e WorkItemTaskExecutionSummaryDesiredControl) Valid() bool {
 
 // Defines values for ListLibraryDocumentsParamsView.
 const (
-	Owned     ListLibraryDocumentsParamsView = "owned"
-	Recent    ListLibraryDocumentsParamsView = "recent"
-	Shareable ListLibraryDocumentsParamsView = "shareable"
-	Shared    ListLibraryDocumentsParamsView = "shared"
-	Unfiled   ListLibraryDocumentsParamsView = "unfiled"
+	ListLibraryDocumentsParamsViewOwned     ListLibraryDocumentsParamsView = "owned"
+	ListLibraryDocumentsParamsViewRecent    ListLibraryDocumentsParamsView = "recent"
+	ListLibraryDocumentsParamsViewShareable ListLibraryDocumentsParamsView = "shareable"
+	ListLibraryDocumentsParamsViewShared    ListLibraryDocumentsParamsView = "shared"
+	ListLibraryDocumentsParamsViewUnfiled   ListLibraryDocumentsParamsView = "unfiled"
 )
 
 // Valid indicates whether the value is a known member of the ListLibraryDocumentsParamsView enum.
 func (e ListLibraryDocumentsParamsView) Valid() bool {
 	switch e {
-	case Owned:
+	case ListLibraryDocumentsParamsViewOwned:
 		return true
-	case Recent:
+	case ListLibraryDocumentsParamsViewRecent:
 		return true
-	case Shareable:
+	case ListLibraryDocumentsParamsViewShareable:
 		return true
-	case Shared:
+	case ListLibraryDocumentsParamsViewShared:
 		return true
-	case Unfiled:
+	case ListLibraryDocumentsParamsViewUnfiled:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for NotifyRoomPresenceJSONBodyIntent.
+const (
+	Browse  NotifyRoomPresenceJSONBodyIntent = "browse"
+	Compose NotifyRoomPresenceJSONBodyIntent = "compose"
+)
+
+// Valid indicates whether the value is a known member of the NotifyRoomPresenceJSONBodyIntent enum.
+func (e NotifyRoomPresenceJSONBodyIntent) Valid() bool {
+	switch e {
+	case Browse:
+		return true
+	case Compose:
 		return true
 	default:
 		return false
@@ -7414,6 +7468,9 @@ type ConnectionAuthDecisionView struct {
 	Account *string `json:"account,omitempty"`
 	AppKey  string  `json:"app_key"`
 
+	// CanRememberActive Whether approving an already-active connection on this card may also save "always_allow" for future non-destructive workspace writes.
+	CanRememberActive *bool `json:"can_remember_active,omitempty"`
+
 	// ConnectionId Opaque, case-sensitive identifier. Clients must not infer type or time from it.
 	ConnectionId *Id `json:"connection_id,omitempty"`
 }
@@ -7616,7 +7673,7 @@ type DecisionRequest struct {
 	ExpectedVersion int64                   `json:"expected_version"`
 	Links           *[]string               `json:"links,omitempty"`
 
-	// Remember Save "always_allow" for non-destructive writes on this connection; only valid with approve on a connector_write card with can_remember=true.
+	// Remember Save "always_allow" for non-destructive writes on this connection; valid with approve on a connector_write card with can_remember=true, or on a connection_auth card with can_remember_active=true when approving an already-active connection.
 	Remember *bool `json:"remember,omitempty"`
 }
 
@@ -7663,6 +7720,9 @@ type DecisionRequestedMessageCard struct {
 
 	// Outcome What the run returned or why it did not run, after it finished.
 	Outcome *string `json:"outcome,omitempty"`
+
+	// OutcomeCode Optional structured terminal reason code when status is expired (for example withdrawn_by_agent or stopped_by_user).
+	OutcomeCode *string `json:"outcome_code,omitempty"`
 
 	// ProfileSetup The view of an AnotherMe setup decision. A profile_setup_apps card lists the Connected App keys it offers; a profile_setup_web_search card lists the recommended web search backends; a profile_setup_sources card has no fields.
 	ProfileSetup *ProfileSetupDecisionView `json:"profile_setup,omitempty"`
@@ -8373,6 +8433,9 @@ type DocumentSearchMatchBodyIndexStatus string
 
 // DocumentSegment defines model for DocumentSegment.
 type DocumentSegment struct {
+	// CaptureId Opaque, case-sensitive identifier. Clients must not infer type or time from it.
+	CaptureId *Id `json:"capture_id,omitempty"`
+
 	// Content User-visible Document label included in raw_message.
 	Content string `json:"content"`
 
@@ -8700,6 +8763,17 @@ type FileSegment struct {
 	Type      string  `json:"type"`
 }
 
+// GenerationLanguageRequest defines model for GenerationLanguageRequest.
+type GenerationLanguageRequest struct {
+	Language GenerationLanguageRequestLanguage `json:"language"`
+
+	// OnlyIfUnset Restore a device's saved choice only if the Account has none.
+	OnlyIfUnset *bool `json:"only_if_unset,omitempty"`
+}
+
+// GenerationLanguageRequestLanguage defines model for GenerationLanguageRequest.Language.
+type GenerationLanguageRequestLanguage string
+
 // GitHubRepository defines model for GitHubRepository.
 type GitHubRepository struct {
 	DefaultBranch string `json:"default_branch"`
@@ -8847,6 +8921,24 @@ type LatestMessageSummary struct {
 	// RoomSeq Monotonically increasing sequence allocated within one Room.
 	RoomSeq RoomSeq `json:"room_seq"`
 }
+
+// LibraryDocumentMoveRequest defines model for LibraryDocumentMoveRequest.
+type LibraryDocumentMoveRequest struct {
+	Destination SharedDocumentMoveRequest `json:"destination"`
+	Selection   LibraryDocumentSelection  `json:"selection"`
+}
+
+// LibraryDocumentSelection defines model for LibraryDocumentSelection.
+type LibraryDocumentSelection struct {
+	DocumentIds []Id `json:"document_ids"`
+
+	// SourceFolderId Opaque, case-sensitive identifier. Clients must not infer type or time from it.
+	SourceFolderId *Id                          `json:"source_folder_id,omitempty"`
+	View           LibraryDocumentSelectionView `json:"view"`
+}
+
+// LibraryDocumentSelectionView defines model for LibraryDocumentSelection.View.
+type LibraryDocumentSelectionView string
 
 // LocalAgentRuntimeStatus defines model for LocalAgentRuntimeStatus.
 type LocalAgentRuntimeStatus struct {
@@ -10288,7 +10380,7 @@ type MeetingFiles struct {
 	TranscriptVersionId  string  `json:"transcript_version_id"`
 }
 
-// MeetingNotesSegment A finished recording's quick notes, which TeamHub writes from its transcript after posting the recording and transcript. Clients read them from the Capture's quick_notes. Only TeamHub creates it.
+// MeetingNotesSegment A recording's quick notes. TeamHub may post this segment before the recording and transcript when recovering speech. Clients read the Capture's quick_notes. Only TeamHub creates it.
 type MeetingNotesSegment struct {
 	// CaptureId Opaque, case-sensitive identifier. Clients must not infer type or time from it.
 	CaptureId Id `json:"capture_id"`
@@ -10355,6 +10447,9 @@ type Message struct {
 
 	// ContextMessages Ordered immutable Room Messages explicitly selected as context for this top-level Message. This is not a Thread or reply hierarchy. Omitted on historical payloads.
 	ContextMessages *[]MessageContext `json:"context_messages,omitempty"`
+
+	// Continues Present and true on an interim Agent progress Message while the Agent is still working (such as --continuing updates or throttled Computer Use progress screenshots); Web keeps these attachments inline instead of auto-opening the side panel.
+	Continues *bool `json:"continues,omitempty"`
 
 	// CreatedAt UTC timestamp in RFC 3339 format with an explicit offset.
 	CreatedAt Timestamp `json:"created_at"`
@@ -11032,6 +11127,9 @@ type PersonalProfileRevision struct {
 
 	// Id Opaque, case-sensitive identifier. Clients must not infer type or time from it.
 	Id Id `json:"id"`
+
+	// Language BCP 47 language of this revision's prose. Absent for untagged revisions.
+	Language *string `json:"language,omitempty"`
 
 	// Markdown The Markdown TeamHub rendered from profile.
 	Markdown string `json:"markdown"`
@@ -12671,7 +12769,7 @@ type VoiceCapture struct {
 	Id              Id      `json:"id"`
 	LastFailureCode *string `json:"last_failure_code,omitempty"`
 
-	// QuickNotes Quick notes written from the transcript seconds after the completion Message, which promised them. title and sections are present once state is ready; failed means the Message keeps only the recording and transcript.
+	// QuickNotes Quick notes use available live speech during archive recovery and may arrive before the recording and transcript. Title and sections appear when ready. Failure does not block delivery of the files or generation of final meeting notes.
 	QuickNotes *VoiceCaptureQuickNotes `json:"quick_notes,omitempty"`
 
 	// RequestedStartOffsetMs Original Capture start request on the VoiceSession audio timeline. Stable across media startup alignment; scopes transient ASR previews, not archived audio trimming.
@@ -12690,7 +12788,7 @@ type VoiceCapture struct {
 	// TranscriptRecoveryAttempt The recovery attempt that is running or due next; once recovery failed, the attempts already made. Present with transcript_recovery_status.
 	TranscriptRecoveryAttempt *int64 `json:"transcript_recovery_attempt,omitempty"`
 
-	// TranscriptRecoveryMaxAttempts Attempts a recovery makes before it fails and waits for the account's retry.
+	// TranscriptRecoveryMaxAttempts Maximum automatic attempts before delivering the available transcript with a gap notice.
 	TranscriptRecoveryMaxAttempts *int64                                `json:"transcript_recovery_max_attempts,omitempty"`
 	TranscriptRecoveryProgressMs  *int64                                `json:"transcript_recovery_progress_ms,omitempty"`
 	TranscriptRecoveryStatus      *VoiceCaptureTranscriptRecoveryStatus `json:"transcript_recovery_status,omitempty"`
@@ -12751,7 +12849,7 @@ type VoiceCaptureQuestionSource struct {
 	Text          string `json:"text"`
 }
 
-// VoiceCaptureQuickNotes Quick notes written from the transcript seconds after the completion Message, which promised them. title and sections are present once state is ready; failed means the Message keeps only the recording and transcript.
+// VoiceCaptureQuickNotes Quick notes use available live speech during archive recovery and may arrive before the recording and transcript. Title and sections appear when ready. Failure does not block delivery of the files or generation of final meeting notes.
 type VoiceCaptureQuickNotes struct {
 	Sections *[]struct {
 		Bullets []string `json:"bullets"`
@@ -13731,6 +13829,12 @@ type ListDocumentHistoryParams struct {
 	Limit  *int    `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
+// OpenDocumentParams defines parameters for OpenDocument.
+type OpenDocumentParams struct {
+	// Background Skip Recent for session renewals and panels whose explicit opens are recorded separately.
+	Background *bool `form:"background,omitempty" json:"background,omitempty"`
+}
+
 // ListDocumentVersionsParams defines parameters for ListDocumentVersions.
 type ListDocumentVersionsParams struct {
 	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
@@ -13851,6 +13955,14 @@ type ForwardRoomMessageParams struct {
 	// IdempotencyKey Reusing the same key with the same canonical request returns the original result. Reusing it with different input returns 409 IDEMPOTENCY_KEY_REUSED.
 	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
 }
+
+// NotifyRoomPresenceJSONBody defines parameters for NotifyRoomPresence.
+type NotifyRoomPresenceJSONBody struct {
+	Intent *NotifyRoomPresenceJSONBodyIntent `json:"intent,omitempty"`
+}
+
+// NotifyRoomPresenceJSONBodyIntent defines parameters for NotifyRoomPresence.
+type NotifyRoomPresenceJSONBodyIntent string
 
 // ListRoomRoutinesParams defines parameters for ListRoomRoutines.
 type ListRoomRoutinesParams struct {
@@ -14142,6 +14254,9 @@ type UnarchiveWorkItemParams struct {
 // ChangeEmailJSONRequestBody defines body for ChangeEmail for application/json ContentType.
 type ChangeEmailJSONRequestBody = EmailChangeRequest
 
+// SetAccountGenerationLanguageJSONRequestBody defines body for SetAccountGenerationLanguage for application/json ContentType.
+type SetAccountGenerationLanguageJSONRequestBody = GenerationLanguageRequest
+
 // ChangePasswordJSONRequestBody defines body for ChangePassword for application/json ContentType.
 type ChangePasswordJSONRequestBody = PasswordChangeRequest
 
@@ -14283,6 +14398,9 @@ type SetRoomParticipationJSONRequestBody = RoomParticipationRequest
 // UpdateRoomPinJSONRequestBody defines body for UpdateRoomPin for application/json ContentType.
 type UpdateRoomPinJSONRequestBody = RoomPinUpdateRequest
 
+// NotifyRoomPresenceJSONRequestBody defines body for NotifyRoomPresence for application/json ContentType.
+type NotifyRoomPresenceJSONRequestBody NotifyRoomPresenceJSONBody
+
 // UpdateRoomReadStateJSONRequestBody defines body for UpdateRoomReadState for application/json ContentType.
 type UpdateRoomReadStateJSONRequestBody = RoomReadStateUpdateRequest
 
@@ -14381,6 +14499,12 @@ type CreateTenantMyDocumentFolderJSONRequestBody = DocumentFolderCreateRequest
 
 // UpdateTenantMyDocumentPlacementJSONRequestBody defines body for UpdateTenantMyDocumentPlacement for application/json ContentType.
 type UpdateTenantMyDocumentPlacementJSONRequestBody = DocumentPlacementUpdateRequest
+
+// MoveLibraryDocumentsJSONRequestBody defines body for MoveLibraryDocuments for application/json ContentType.
+type MoveLibraryDocumentsJSONRequestBody = LibraryDocumentMoveRequest
+
+// TrashLibraryDocumentsJSONRequestBody defines body for TrashLibraryDocuments for application/json ContentType.
+type TrashLibraryDocumentsJSONRequestBody = LibraryDocumentSelection
 
 // PutTodayPocketNoteJSONRequestBody defines body for PutTodayPocketNote for application/json ContentType.
 type PutTodayPocketNoteJSONRequestBody = PocketNoteUpdateRequest

@@ -558,6 +558,60 @@ const appsAutoRemindersSet: CommandDefinition = {
     ),
   render: (result) => autoRemindersLine(result),
 };
+const appsCancelConfirmation: CommandDefinition = {
+  command: ["apps", "cancel-confirmation"],
+  toolName: "cancel_app_confirmation",
+  operationId: true,
+  description:
+    "Withdraw a pending connected-app confirmation or authorization card you no longer need the sponsor to approve.",
+  readOnly: false,
+  usage: ["teamhub apps cancel-confirmation <interaction-id>"],
+  arguments: ["<interaction-id>"],
+  options: {},
+  examples: ["teamhub apps cancel-confirmation decision_01abc..."],
+  notes: [
+    "Pass the interaction ID returned by a pending confirmation or authorization card.",
+    "Call this whenever you worked around a held action instead of telling the user to ignore the card.",
+  ],
+  inputSchema: {
+    type: "object",
+    properties: {
+      interactionId: { type: "string", minLength: 1, maxLength: 128 },
+    },
+    required: ["interactionId"],
+    additionalProperties: false,
+  },
+  outputSchema: {
+    type: "object",
+    properties: {
+      status: { type: "string", enum: ["withdrawn"] },
+      interaction_id: { type: "string", minLength: 1 },
+    },
+    required: ["status", "interaction_id"],
+    additionalProperties: false,
+  },
+  normalize: async (args) => {
+    assertPositionals(args, 1);
+    const interactionId = args.positionals[0]!;
+    if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/u.test(interactionId))
+      throw invalidFlag(
+        "<interaction-id>",
+        "invalid_format",
+        `expected an interaction ID from a pending confirmation card; got ${echo(interactionId)}.`,
+      );
+    return { input: { interactionId } };
+  },
+  execute: async (input, context) =>
+    teamHubData(
+      context.client.api.POST("/api/agent/v1/apps/confirmations/withdraw", {
+        body: {
+          interaction_id: input.interactionId as string,
+        },
+      }),
+    ),
+  render: (result) =>
+    `Withdrew confirmation ${singleLineText(result.interaction_id)}.`,
+};
 const appsSearch = definition(
   ["apps", "search"],
   "search_app_tools",
@@ -1377,7 +1431,7 @@ const personalProfileShow = definition(
     readOnly: true,
     notes: [
       ownerNote,
-      "Prints the revision_id and the profile JSON document to edit; says so when the owner has no Personal Profile yet.",
+      "Prints the output language, plus the revision_id and editable profile JSON when a Profile exists.",
     ],
   },
 );
@@ -1406,6 +1460,9 @@ const personalProfileWrite = definition(
     "--base-revision": flag(
       "revision_id from personal-profile show; omit only when show returned current: null.",
     ),
+    "--language": flag(
+      "The output_language used for this Profile, from personal-profile show.",
+    ),
     "--source-app": flag(
       "An app key actually used as evidence; repeat for each app.",
       true,
@@ -1423,6 +1480,7 @@ const personalProfileWrite = definition(
     return {
       input: await validate("write_personal_profile", {
         ...optional("base_revision_id", option(args, "--base-revision")),
+        ...optional("language", option(args, "--language")),
         profile,
         ...(values(args, "--source-app").length
           ? { source_apps: values(args, "--source-app") }
@@ -1485,6 +1543,7 @@ export const businessCommandDefinitions: readonly CommandDefinition[] = [
   ...computerPermissionCommandDefinitions,
   appsAutoRemindersList,
   appsAutoRemindersSet,
+  appsCancelConfirmation,
   appsSearch,
   appsExecute,
   ...knowledgeDefinitions,

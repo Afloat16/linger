@@ -27,7 +27,7 @@ import { MoveFolderPickerDialog } from "./move-folder-picker-dialog";
 import {
   type DocumentTreeFolder,
   isExternalFileTransfer,
-  folderSubtree,
+  folderMoveExclusions,
 } from "./my-documents-tree-helpers";
 import { renderTreeLevel } from "./my-documents-tree-level";
 import { useDocumentRename } from "./use-document-rename";
@@ -384,8 +384,8 @@ function MovePlacementDialog({
   const t = useT();
   const disabledFolderIds =
     placement.node_kind === "folder"
-      ? folderSubtree(placement.id, items)
-      : new Set<string>();
+      ? folderMoveExclusions(placement.id, items)
+      : undefined;
   return (
     <MoveFolderPickerDialog
       currentParentId={placement.parent_id}

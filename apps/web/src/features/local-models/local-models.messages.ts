@@ -88,7 +88,9 @@ export const localModelsMessages = defineMessages("localModels", {
   statusNotEnoughMemory: "Not enough memory",
   statusDownloadFailed: "Download failed",
   blockedDisk: "Not enough disk space",
+  blockedNotEnoughVram: "Not enough GPU memory",
   blockedTooLarge: "Too large for this computer",
+  blockedTooLargeVram: "Too large for this GPU",
   blockedUnsupported: "Not supported",
   statusDownloading: "Downloading",
   statusFailed: "Failed to start",
@@ -327,27 +329,27 @@ export const localModelsMessages = defineMessages("localModels", {
   // Why a model can't be downloaded to this Computer.
   unavailableMemory: "This computer doesn't have enough memory for it.",
   unavailableMemoryReclaimable:
-    "This computer doesn't have enough memory for it.",
+    "This computer doesn't have enough free memory right now. Close memory-heavy apps and recheck memory.",
   unavailableMemorySizes:
     "Needs {need} of memory; this computer has {have} for models.",
   unavailableMemorySizesReclaimable:
-    "Needs {need} of memory; this computer has {have} for models.",
+    "Needs {need} of memory; {have} is available right now. Close memory-heavy apps and recheck memory.",
   unavailableVram:
     "This computer doesn't have enough GPU memory (VRAM) for it.",
   unavailableVramReclaimable:
-    "This computer doesn't have enough GPU memory (VRAM) for it.",
+    "This computer doesn't have enough free GPU memory (VRAM) right now. Close GPU-heavy apps and recheck memory.",
   unavailableVramSizes:
     "Needs {need} of GPU memory (VRAM); this computer has {have} available.",
   unavailableVramSizesReclaimable:
-    "Needs {need} of GPU memory (VRAM); this computer has {have} available.",
+    "Needs {need} of GPU memory (VRAM); {have} is available right now. Close GPU-heavy apps and recheck memory.",
   unavailableSystemMemory:
     "This computer doesn't have enough system memory (RAM) for it.",
   unavailableSystemMemoryReclaimable:
-    "This computer doesn't have enough system memory (RAM) for it.",
+    "This computer doesn't have enough free system memory (RAM) right now. Close memory-heavy apps and recheck memory.",
   unavailableSystemMemorySizes:
     "Needs {need} of system memory (RAM); this computer has {have} available.",
   unavailableSystemMemorySizesReclaimable:
-    "Needs {need} of system memory (RAM); this computer has {have} available.",
+    "Needs {need} of system memory (RAM); {have} is available right now. Close memory-heavy apps and recheck memory.",
   unavailableDisk: "There isn't enough free disk for it.",
   unavailableDiskSizes: "Needs {need} of disk; {have} is free.",
   unavailableGpuAmd:
@@ -526,97 +528,6 @@ export const localModelsMessages = defineMessages("localModels", {
   sourceReadUnconfirmed: "The computer didn't answer in time. Try again.",
   sourceReadFailed:
     "Couldn't read how Agents on this computer get their model. Try again.",
-
-  // Decoupled localmodels kit updates.
-  kitRuntimeVersionLabel: "Version",
-  kitUpdateAvailableSummaryFallback:
-    "Faster local inference and runtime stability improvements.",
-  kitUpdateActionUpdate: "Update",
-  kitUpdateActionUpdating: "Updating…",
-  kitUpdateActionCheck: "Check for updates",
-  kitUpdateActionChecking: "Checking…",
-  kitUpdateActionRetry: "Retry",
-  kitUpdateActionRollback: "Roll back",
-  kitUpdateActionRollingBack: "Rolling back…",
-  kitUpdateActionReleaseNotes: "Release notes",
-  kitUpdateAutoUpdatedTitle: "Automatically updated to v{version}",
-  kitUpdateAutoUpdatedTitleGeneric: "Local runtime automatically updated",
-  kitUpdateAutoUpdatedFrom: "from v{previousVersion}",
-  kitUpdateAutoUpdatedBodyFallback:
-    "Signed open-source runtime update applied with no restart.",
-  kitAutoUpdateSectionTitle: "Local runtime",
-  kitAutoUpdateTitle: "Automatic runtime updates",
-  kitAutoUpdateVersion: "v{version}",
-  kitAutoUpdatePrivacyNote:
-    "Installs signed open-source runtime updates in the background without restarting Linger. Only fetches public release files — never uploads local data.",
-  kitAutoUpdateEnvForcedNote:
-    "Managed by LINGER_LOCALMODELS_KIT_AUTO_UPDATE on this computer.",
-  kitAutoUpdateManualHint:
-    "Manual updates only — Linger checks for updates and lets you install them.",
-  kitAutoUpdateRollbackHint:
-    "Previous version v{version} is ready if you need to roll back.",
-  kitAutoUpdateRollbackHintGeneric:
-    "The previous runtime version is ready if you need to roll back.",
-  kitAutoUpdateSkipBackoff:
-    "Automatic update paused after a download error and will retry later.",
-  kitAutoUpdateSkipSuppressed:
-    "Automatic update skipped this version after a failed check. You can still update manually.",
-  kitUpdateIncompatibleTitle: "Engine update requires a newer Linger",
-  kitUpdateIncompatibleBody:
-    "Update Linger to v{minVersion} or newer to install this update.",
-  kitUpdateIncompatibleBodyGeneric:
-    "Update Linger on this computer to install this update.",
-  kitUpdateDownloadingTitle: "Downloading engine update…",
-  kitUpdateDownloadProgress: "{downloaded} / {total}",
-  kitUpdateVerifyingTitle: "Verifying engine update…",
-  kitUpdateVerifyingBody: "Checking package integrity before activating.",
-  kitUpdateWaitingForJobsTitle: "Waiting for active tasks to finish…",
-  kitUpdateWaitingForJobsBody:
-    "Running models stay active and switch automatically once idle.",
-  kitUpdateActivatingTitle: "Activating updated engine…",
-  kitUpdateActivatingBody:
-    "Applying the updated runtime without restarting Linger.",
-  kitUpdateRolledBackTitle:
-    "Rolled back local models engine from v{from} to v{to}",
-  kitUpdateRolledBackTitleGeneric:
-    "Rolled back local models engine to the previous version",
-  kitUpdateRolledBackBody:
-    "The new engine did not pass the live health check, so Linger restored the previous version automatically.",
-  kitUpdateManualRolledBackTitle:
-    "Reverted local models engine from v{from} to v{to}",
-  kitUpdateManualRolledBackTitleGeneric:
-    "Reverted local models engine to the previous version",
-  kitUpdateManualRolledBackBody:
-    "Version v{from} will be skipped until a newer release is available.",
-  kitUpdateManualRolledBackBodyGeneric:
-    "The previous local models engine version is now active.",
-  kitUpdateFailedTitle: "Engine update failed",
-  kitUpdateFailedBody:
-    "The update could not finish on this computer. Try again.",
-  kitStateIdle: "Ready",
-  kitStateChecking: "Checking for updates…",
-  kitStateUpToDate: "Up to date",
-  kitStateAvailable: "Update v{version} available",
-  kitStateAvailableGeneric: "Update available",
-  kitStateDisabled: "Updates disabled",
-  kitRefusalOffline:
-    "This computer is offline. Reconnect it in Computers settings, then try again.",
-  kitRefusalForbidden:
-    "Only the person who connected this computer can update its local models engine.",
-  kitRefusalUnsupported:
-    "This computer does not support independent local models engine updates yet.",
-  kitRefusalDisabled:
-    "Local models engine updates are disabled on this computer.",
-  kitRefusalInProgress:
-    "Another local models engine update is already in progress.",
-  kitRefusalNoRollbackTarget:
-    "There is no previous local models engine version to roll back to.",
-  kitRefusalFailed:
-    "This computer couldn't start the engine update action. Try again.",
-  kitRefusalUnconfirmed:
-    "This computer didn't confirm in time. Check the status in a moment.",
-  kitRefusalServiceUnavailable:
-    "Linger couldn't reach this computer. Try again.",
 
   // In-place per-model inference engine upgrades.
   refusalEngineUpgradeUnsupported:

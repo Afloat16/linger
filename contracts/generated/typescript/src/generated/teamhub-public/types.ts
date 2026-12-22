@@ -318,6 +318,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v0/account/generation-language": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Set the signed-in Account's language for future Personal Profile and Wiki generation. */
+    put: operations["setAccountGenerationLanguage"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v0/account/password": {
     parameters: {
       query?: never;
@@ -1688,7 +1705,7 @@ export interface paths {
     put?: never;
     /**
      * Report that the current Human is in this Room.
-     * @description Best-effort hint that pre-activates, on their online Local Computers, the Meta Contexts that this Room's next message would wake, so the Provider process is ready before the message is sent. Nothing is persisted, repeated calls inside the per-process throttle window are ignored, and a dropped hint only means the next message starts the Runtime as usual.
+     * @description Best-effort hint that pre-activates, on their online Local Computers, the Meta Contexts that this Room's next message would wake, so the Provider process is ready before the message is sent. When intent is compose, single-Agent Rooms may also request ephemeral prefix warm-up on supporting Local Computers. Nothing is persisted, repeated calls inside the per-process throttle window are ignored, and a dropped hint only means the next message starts the Runtime as usual.
      */
     post: operations["notifyRoomPresence"];
     delete?: never;
@@ -2314,8 +2331,8 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * Retry persisted archive transcription without repeating voice commands.
-     * @description Only the person who recorded the Capture may retry, from any of their login sessions.
+     * Wake a pending automatic transcription attempt for an older client.
+     * @description Only the recorder may wake pending work. This cannot reset the attempt limit or restart settled work.
      */
     post: operations["retryVoiceCaptureTranscript"];
     delete?: never;
@@ -2773,7 +2790,10 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** List Documents visible to the current Human using a permission-safe smart view. */
+    /**
+     * List Documents visible to the current Human using a permission-safe smart view.
+     * @description Recent lists user-opened My pages and Shared with me Documents by last open, newest first. Metadata reads do not affect this order.
+     */
     get: operations["listLibraryDocuments"];
     put?: never;
     post?: never;
@@ -2794,6 +2814,50 @@ export interface paths {
     get: operations["searchLibraryDocuments"];
     put?: never;
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v0/tenants/{tenantId}/me/library/documents/move": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        tenantId: components["schemas"]["Id"];
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Move selected Documents within one personal or private shared tree atomically.
+     * @description All Documents must still be in the expected source folder. Choose exactly one destination folder or move_to_root.
+     */
+    post: operations["moveLibraryDocuments"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v0/tenants/{tenantId}/me/library/documents/trash": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        tenantId: components["schemas"]["Id"];
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Trash all selected Documents across Rooms and shared locations atomically.
+     * @description Requires delete permission on every Document and an unchanged source folder. A stale selection changes nothing.
+     */
+    post: operations["trashLibraryDocuments"];
     delete?: never;
     options?: never;
     head?: never;
@@ -3865,6 +3929,25 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v0/documents/{documentId}/recent-open": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        documentId: components["parameters"]["DocumentId"];
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Record a user opening a Library file in a panel without issuing a session. */
+    post: operations["recordDocumentRecentOpen"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v0/documents/{documentId}/read-session-credentials": {
     parameters: {
       query?: never;
@@ -4768,10 +4851,12 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
   schemas: {
-    /** @description Reliable LiveKit data packet on topic linger.voice.live sent by the VoiceSession publisher to Voice Runtime. tool_result answers one tool_request; context silently tells the live model where the Human is, such as the page they opened; audio_stats reports how the browser received the reply audio and sent the microphone since its previous report, only for Voice Runtime to log. These packets only steer the conversation and never authorize writes. */
+    /** @description Reliable LiveKit data packet on topic linger.voice.live sent by the VoiceSession publisher to Voice Runtime. tool_result answers one tool_request; context silently tells the live model where the Human is, such as the page they opened; audio_stats reports how the browser received the reply audio and sent the microphone since its previous report, only for Voice Runtime to log. language supplies the interface language for spoken notices when recognition cannot identify the language. These packets only steer the conversation and never authorize writes. */
     VoiceLiveClientEvent: {
       /** @enum {string} */
-      type: "tool_result" | "context" | "audio_stats";
+      type: "tool_result" | "context" | "audio_stats" | "language";
+      /** @enum {string} */
+      language?: "en" | "zh-CN";
       call_id?: string;
       text?: string;
       audio?: components["schemas"]["VoiceLiveAudioStats"];
@@ -4801,6 +4886,8 @@ export interface components {
       interrupted?: boolean;
       /** @description On reply_done, timeout_before_tool or timeout_after_tool asks the client to append a localized notice that speech could not deliver. A timeout after a tool call does not imply the action failed. */
       code?: string;
+      /** @description On a reply_done timeout, the localized notice that could not play. Append it once to the caption only. When absent, localize code on the client. */
+      timeout_notice?: string;
     };
     DocumentOpenResult: {
       document: components["schemas"]["Document"];
@@ -5083,6 +5170,12 @@ export interface components {
     };
     UpdateMobileRelayNodeRequest: {
       enabled: boolean;
+    };
+    GenerationLanguageRequest: {
+      /** @enum {string} */
+      language: "en" | "zh-CN";
+      /** @description Restore a device's saved choice only if the Account has none. */
+      only_if_unset?: boolean;
     };
     PasswordChangeRequest: {
       current_password: string;
@@ -7158,6 +7251,8 @@ export interface components {
       content: string;
       /** @description Stable unified Document ID. The referenced Document must have an active Context Binding or Room/message share source for this Room; the reference never grants access by itself. */
       document_id: components["schemas"]["Id"];
+      /** @description TeamHub-only recording delivery marker on a Document card. Keep these files in the conversation without opening the side panel, even if notes arrived earlier. */
+      capture_id?: components["schemas"]["Id"];
       /**
        * @description Optional presentation intent. inline preserves an in-text @Document reference; card presents a delivered Document with the shared Human/Agent Document card; canvas presents the card and asks clients viewing the Room live to open the Document in the side panel. Omitted values remain inline for historical compatibility.
        * @enum {string}
@@ -7204,7 +7299,7 @@ export interface components {
       entry_document_version_id?: components["schemas"]["Id"];
       preview_items?: components["schemas"]["ArtifactTreePreviewItem"][];
     } & (unknown | unknown);
-    /** @description A finished recording's quick notes, which TeamHub writes from its transcript after posting the recording and transcript. Clients read them from the Capture's quick_notes. Only TeamHub creates it. */
+    /** @description A recording's quick notes. TeamHub may post this segment before the recording and transcript when recovering speech. Clients read the Capture's quick_notes. Only TeamHub creates it. */
     MeetingNotesSegment: {
       /**
        * @description discriminator enum property added by openapi-typescript
@@ -7473,6 +7568,8 @@ export interface components {
       app_key: string;
       account?: string;
       connection_id?: components["schemas"]["Id"];
+      /** @description Whether approving an already-active connection on this card may also save "always_allow" for future non-destructive workspace writes. */
+      can_remember_active?: boolean;
     };
     /** @description The view of a provider_key decision: the deployment has no Composio API key, which every Connected App needs. app_key names the app the Agent wanted, when its command said. Saving a key answers it configured. */
     ProviderKeyDecisionView: {
@@ -7536,6 +7633,8 @@ export interface components {
       status: components["schemas"]["DecisionStatus"];
       /** @description What the run returned or why it did not run, after it finished. */
       outcome?: string;
+      /** @description Optional structured terminal reason code when status is expired (for example withdrawn_by_agent or stopped_by_user). */
+      outcome_code?: string;
       /** @description When a pending card expires; absent for a card that waits until it is answered. For an approved runtime_permission, when the approval lapses. */
       expires_at?: components["schemas"]["Timestamp"];
       answer?: components["schemas"]["DecisionAnswer"];
@@ -7679,6 +7778,8 @@ export interface components {
       routine_name?: string;
       /** @description Formal Message in this Room that this Message directly answers. */
       reply_to_message_id?: components["schemas"]["Id"];
+      /** @description Present and true on an interim Agent progress Message while the Agent is still working (such as --continuing updates or throttled Computer Use progress screenshots); Web keeps these attachments inline instead of auto-opening the side panel. */
+      continues?: boolean;
       /** @description Shared Thread rooted at this parent-timeline Message. Omitted until the Thread room exists. */
       thread?: components["schemas"]["MessageThreadSummary"];
       /** @description Public emoji Reactions grouped by Reaction ID in first-reacted order. Omitted when the Message has none or does not support Reactions. */
@@ -8122,7 +8223,7 @@ export interface components {
       comment?: string;
       /** @description The Connection a connection_auth approval chose; only with its approve. */
       connection_id?: components["schemas"]["Id"];
-      /** @description Save "always_allow" for non-destructive writes on this connection; only valid with approve on a connector_write card with can_remember=true. */
+      /** @description Save "always_allow" for non-destructive writes on this connection; valid with approve on a connector_write card with can_remember=true, or on a connection_auth card with can_remember_active=true when approving an already-active connection. */
       remember?: boolean;
       approval_scope?: components["schemas"]["DecisionApprovalScope"];
       answers?: {
@@ -8916,7 +9017,7 @@ export interface components {
       /** @enum {string} */
       status: "accepted";
     };
-    /** @description Quick notes written from the transcript seconds after the completion Message, which promised them. title and sections are present once state is ready; failed means the Message keeps only the recording and transcript. */
+    /** @description Quick notes use available live speech during archive recovery and may arrive before the recording and transcript. Title and sections appear when ready. Failure does not block delivery of the files or generation of final meeting notes. */
     VoiceCaptureQuickNotes: {
       /** @enum {string} */
       state: "pending" | "ready" | "failed";
@@ -8954,7 +9055,7 @@ export interface components {
       transcript_recovery_attempt?: number;
       /**
        * Format: int64
-       * @description Attempts a recovery makes before it fails and waits for the account's retry.
+       * @description Maximum automatic attempts before delivering the available transcript with a gap notice.
        */
       transcript_recovery_max_attempts?: number;
       audio_document_version_id?: components["schemas"]["Id"];
@@ -9481,6 +9582,22 @@ export interface components {
       page: components["schemas"]["PageMeta"];
     };
     ContextDocumentCreateRequest: Record<string, never>;
+    LibraryDocumentSelection: {
+      /** @enum {string} */
+      view: "owned" | "shared";
+      /** @description Expected parent in the selected tree. Omit for the root. */
+      source_folder_id?: components["schemas"]["Id"];
+      document_ids: components["schemas"]["Id"][];
+    };
+    SharedDocumentMoveRequest: {
+      parent_id?: components["schemas"]["Id"];
+      /** @constant */
+      move_to_root?: true;
+    };
+    LibraryDocumentMoveRequest: {
+      selection: components["schemas"]["LibraryDocumentSelection"];
+      destination: components["schemas"]["SharedDocumentMoveRequest"];
+    };
     DocumentPlacementFolder: {
       id: components["schemas"]["Id"];
       /**
@@ -9539,11 +9656,6 @@ export interface components {
     };
     SharedDocumentTree: {
       items: components["schemas"]["DocumentPlacementNode"][];
-    };
-    SharedDocumentMoveRequest: {
-      parent_id?: components["schemas"]["Id"];
-      /** @constant */
-      move_to_root?: true;
     };
     DocumentCreateRequest: {
       parent_id?: components["schemas"]["Id"];
@@ -10404,6 +10516,8 @@ export interface components {
       tenant_id: components["schemas"]["Id"];
       source_profile_generation_id?: components["schemas"]["Id"];
       prompt_version: string;
+      /** @description BCP 47 language of this revision's prose. Absent for untagged revisions. */
+      language?: string;
       profile: components["schemas"]["PersonalProfileDocument"];
       /** @description The Markdown TeamHub rendered from profile. */
       markdown: string;
@@ -11439,6 +11553,30 @@ export interface operations {
         content: {
           "text/event-stream": string;
         };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthenticated"];
+    };
+  };
+  setAccountGenerationLanguage: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["GenerationLanguageRequest"];
+      };
+    };
+    responses: {
+      /** @description The choice was saved or an existing choice was retained. */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
       };
       400: components["responses"]["BadRequest"];
       401: components["responses"]["Unauthenticated"];
@@ -13866,7 +14004,17 @@ export interface operations {
       };
       cookie?: never;
     };
-    requestBody?: never;
+    requestBody?: {
+      content: {
+        "application/json": {
+          /**
+           * @default browse
+           * @enum {string}
+           */
+          intent?: "browse" | "compose";
+        };
+      };
+    };
     responses: {
       /** @description Hint accepted, throttled, or nothing to pre-activate. */
       204: {
@@ -13875,6 +14023,7 @@ export interface operations {
         };
         content?: never;
       };
+      400: components["responses"]["BadRequest"];
       401: components["responses"]["Unauthenticated"];
       404: components["responses"]["NotFound"];
     };
@@ -15591,6 +15740,62 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
+    };
+  };
+  moveLibraryDocuments: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        tenantId: components["schemas"]["Id"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["LibraryDocumentMoveRequest"];
+      };
+    };
+    responses: {
+      /** @description All selected Documents moved. */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthenticated"];
+      404: components["responses"]["NotFound"];
+      409: components["responses"]["Conflict"];
+    };
+  };
+  trashLibraryDocuments: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        tenantId: components["schemas"]["Id"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["LibraryDocumentSelection"];
+      };
+    };
+    responses: {
+      /** @description All selected Documents trashed. */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthenticated"];
+      404: components["responses"]["NotFound"];
+      409: components["responses"]["Conflict"];
     };
   };
   getTenantMyDocumentTree: {
@@ -17329,7 +17534,10 @@ export interface operations {
   };
   openDocument: {
     parameters: {
-      query?: never;
+      query?: {
+        /** @description Skip Recent for session renewals and panels whose explicit opens are recorded separately. */
+        background?: boolean;
+      };
       header?: never;
       path: {
         documentId: components["parameters"]["DocumentId"];
@@ -17379,6 +17587,28 @@ export interface operations {
       409: components["responses"]["Conflict"];
       429: components["responses"]["TooManyRequests"];
       503: components["responses"]["ServiceUnavailable"];
+    };
+  };
+  recordDocumentRecentOpen: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        documentId: components["parameters"]["DocumentId"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Recorded if the Document is visible in My pages or Shared with me. */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      401: components["responses"]["Unauthenticated"];
+      500: components["responses"]["InternalError"];
     };
   };
   createDocumentReadSessionCredential: {
