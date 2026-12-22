@@ -747,6 +747,15 @@ records cleanly identify loaded models (or prove none are loaded).
 - **Local mode**: unified on bundled Pi (`runtime: "pi"`), sharing
   `<state>/pi-home/.pi/agent` synchronized directly from `localmodels
 library status`.
+  For a one-shot structured call, an uncoded HTTP 400
+  `invalid_request_error` from a managed PolyStrata model can mean that
+  the prompt is too long. Before falling back to a different schema format,
+  the Daemon asks that model's loopback `/v1/messages/count_tokens` endpoint
+  to count the system and user input without running inference. Only a count
+  at or above the context window confirms `context_too_long`. The Daemon
+  uses the loaded model's effective window first, then the Pi model spec,
+  then the catalog limit.
+  An unavailable counter or unknown window preserves the original failure.
 
 The BYOK summary carries `path` and `endpoint` only after a `runner.welcome`
 that names the `byok_endpoint` service feature, and `ModelSourceStatus` sets
@@ -1040,7 +1049,12 @@ sign-in is absent and `GEMINI_API_KEY` or `GOOGLE_API_KEY` is present).
   `runner.runtime_auth.prepare_failed`, or
   `runner.runtime_models.prepare_failed`) rather than `RUNTIME_INCOMPATIBLE`.
   ACP's authentication-required error (`-32000`) on `session/new` means signed
-  out. No prompt is sent, so a probe stores no conversation.
+  out. No prompt is sent, so a probe stores no conversation. Antigravity
+  authentication and catalog probes use a 30-second timeout cap; while `ready`
+  and its local authentication fingerprint is unchanged, steady-state monitor
+  refreshes run every 4 ticks (and probe immediately on the next tick when
+  local credentials change, invalidating parked residents independently of
+  public status changes).
 - When `session/new` needs authentication and the environment carries
   `GEMINI_API_KEY` or `GOOGLE_API_KEY`, the adapter selects the
   `gemini-api-key` method once and retries. A Google sign-in is never
@@ -1052,7 +1066,8 @@ sign-in is absent and `GEMINI_API_KEY` or `GOOGLE_API_KEY` is present).
   (switching families via `session/set_config_option` during discovery, then
   verifying deferred or deduplicated models on fresh sessions against an
   alternate-size anchor without timer-based carry-forward). A Run selects them
-  with `session/set_config_option` (`model`, then `thought_level`).
+  with `session/set_config_option` (`model`, then `thought_level`) only when
+  the requested value differs from the session's current default.
 - Each Antigravity Context gets an owner- and scope-isolated Runtime home under
   `<RuntimeHomeRoot>/antigravity/<hash>` (`--gemini-dir <home>/gemini`,
   `--log-file <home>/acp.log`), plus per-Agent redacted
@@ -1091,9 +1106,12 @@ sign-in is absent and `GEMINI_API_KEY` or `GOOGLE_API_KEY` is present).
   `model` or `thought_level` hot-updates via `session/set_config_option`.
 - A parked Antigravity process is recycled on MCP server set changes, stdio
   MCP configurations, executable/working-directory/environment/skill/auth file
-  changes, logout or re-login diagnostics transitions, Agent stop or removal,
-  and Daemon shutdown. Cancelled, timed-out, failed, or background-continuation
-  turns never park and confirm process-tree exit.
+  changes, real logout (`authentication_required`), binary removal or
+  incompatibility, version upgrades, Agent stop or removal, and Daemon
+  shutdown. Transient `ready <-> error` diagnostic transitions preserve parked
+  residents unless a changed executable version is observed. Cancelled,
+  timed-out, failed, or background-continuation turns never park and confirm
+  process-tree exit.
 - Idle session compaction (`session_compact`, Computer 0.66.0 or later) takes a
   parked Antigravity process (never an unadopted pre-start), rejects every
   `session/request_permission` and every matched `PreToolUse` call during
@@ -1290,7 +1308,18 @@ receipt.
 QuickJS compiled to WebAssembly. A separate engine compiles the script. The
 execution engine has no filesystem, network, process or module loader, and it
 rejects dynamic code evaluation. The Daemon limits memory, runtime, call count
-and output. Only the explicit `state` object is intended to persist between
+and output. When a `ui_exec` call succeeds with a delivered screenshot in a
+`meta` Room or `alter_ego` Task scope, the Daemon's `progressScreenshotPublisher`
+(`internal/linger/localtools/progress_screenshot.go`) enqueues a best-effort,
+non-blocking upload of the latest delivered image (with the optional sanitized
+single-line `summary` passed to `ui_exec`, or image-only when omitted) to TeamHub's
+`POST /api/agent/v1/computer/progress-screenshot` using the Daemon-owned
+`clicredential.Store` (never reading workspace files and never following HTTP
+redirects), with content-hash deduplication, two-phase adaptive throttling
+(12 s for the first 3 frames, 30 s for frames 4..15), a 15-frame cap and
+20-attempt cap per Operation, exponential backoff on transient errors, and
+per-Operation disable on `401`/`403`/`404` (including group Rooms and older
+TeamHub releases). Only the explicit `state` object is intended to persist between
 calls within one Operation. Settled script errors (including `SyntaxError`s and
 ordinary runtime throws with no unawaited calls or resource-limit breaches)
 preserve the QuickJS guest VM, `state`, and window caches without bumping

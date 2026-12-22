@@ -11,6 +11,7 @@ import (
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/rivertype"
 	"github.com/simplexai-labs/linger/apps/teamhub/internal/jobs"
+	"github.com/simplexai-labs/linger/apps/teamhub/internal/messagecreation"
 	"github.com/simplexai-labs/linger/apps/teamhub/internal/roomagent"
 	"github.com/simplexai-labs/linger/apps/teamhub/internal/roomevent"
 	"github.com/simplexai-labs/linger/apps/teamhub/internal/store"
@@ -29,6 +30,49 @@ var captureQuickNotesRetryDelays = []time.Duration{
 	time.Second,
 	10 * time.Second,
 	20 * time.Second,
+}
+
+// Recovery can outlast the notes. Commit the one early card and its job
+// together, independently of the archive worker and final file delivery.
+func (s *Service) startRecoveryQuickNotes(ctx context.Context, row store.GetPendingLiveKitCaptureCompletionRow) error {
+	if s.quickNotes == nil || !row.AccountID.Valid {
+		return nil
+	}
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		q := s.queries.WithTx(tx)
+		peer, err := q.GetVoiceNotifyDirectPeerForAccountRoom(ctx, store.GetVoiceNotifyDirectPeerForAccountRoomParams{
+			RoomID: row.RoomID, AccountID: row.AccountID.String,
+		})
+		if errors.Is(err, pgx.ErrNoRows) || (err == nil && !peer.Active) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if _, err = q.StartRecoveringCaptureQuickNotes(ctx, row.ID); errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		} else if err != nil {
+			return err
+		}
+		content, err := messagecreation.Normalize([]messagecreation.Segment{captureNotesSegment(row.ID)})
+		if err != nil {
+			return err
+		}
+		if _, err = messagecreation.Create(ctx, q, messagecreation.Draft{
+			TenantID: row.TenantID, RoomID: row.RoomID, Content: content,
+			Author: store.Actor{
+				ID: peer.ID, TenantID: peer.TenantID, Kind: peer.Kind, DisplayName: peer.DisplayName,
+				AccountID: peer.AccountID, Handle: peer.Handle, CreatedAt: peer.CreatedAt,
+			},
+		}); err != nil {
+			return err
+		}
+		return jobs.InsertTx(ctx, tx, CaptureQuickNotesArgs{CaptureSessionID: row.ID}, nil)
+	})
+}
+
+func captureNotesSegment(id string) messagecreation.Segment {
+	return messagecreation.Segment{Type: "meeting_notes", Content: "Meeting summary", CaptureID: id}
 }
 
 // CaptureQuickNotesArgs names a recording whose completion Message promised
@@ -86,7 +130,7 @@ func (w *captureQuickNotesWorker) Work(ctx context.Context, job *river.Job[Captu
 // Capture and tells the Room. Failures retry with stepped backoff; the last
 // attempt gives the notes up so the Message stops waiting for them.
 func (s *Service) writeCaptureQuickNotes(ctx context.Context, captureID string, lastAttempt bool) error {
-	session, err := s.queries.GetPendingCaptureQuickNotes(ctx, captureID)
+	pending, err := s.queries.GetPendingCaptureQuickNotes(ctx, captureID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
@@ -94,7 +138,8 @@ func (s *Service) writeCaptureQuickNotes(ctx context.Context, captureID string, 
 		return err
 	}
 	started := time.Now()
-	notes, err := s.composeCaptureQuickNotes(ctx, session)
+	session := pending.CaptureSession
+	notes, err := s.composeCaptureQuickNotes(ctx, session, pending.OutputLanguage)
 	if err != nil {
 		if !lastAttempt {
 			return err
@@ -110,22 +155,39 @@ func (s *Service) writeCaptureQuickNotes(ctx context.Context, captureID string, 
 	return s.settleCaptureQuickNotes(ctx, session, "ready", encoded, notes.Title)
 }
 
-func (s *Service) composeCaptureQuickNotes(ctx context.Context, session store.CaptureSession) (voicequicknotes.Notes, error) {
+func (s *Service) composeCaptureQuickNotes(ctx context.Context, session store.CaptureSession, outputLanguage string) (voicequicknotes.Notes, error) {
 	if s.quickNotes == nil {
 		return voicequicknotes.Notes{}, errors.New("no model writes recording quick notes")
 	}
-	transcript, err := s.renderCaptureTranscript(ctx, session, session.UpdatedAt.Time)
+	transcript, err := s.quickNotesTranscript(ctx, session)
 	if err != nil {
 		return voicequicknotes.Notes{}, err
 	}
-	return s.quickNotes.Write(ctx, roomagent.ModelCallOwner{TenantID: session.TenantID, OwnerActorID: session.CreatedByActorID}, session.ID, transcript)
+	return s.quickNotes.Write(ctx, roomagent.ModelCallOwner{TenantID: session.TenantID, OwnerActorID: session.CreatedByActorID}, session.ID, transcript, outputLanguage)
+}
+
+func (s *Service) quickNotesTranscript(ctx context.Context, session store.CaptureSession) (string, error) {
+	if session.TranscriptRecoveryStatus.Valid {
+		speech, err := s.queries.ListCaptureQuickNotesSpeech(ctx, session.ID)
+		if err != nil {
+			return "", err
+		}
+		if len(speech) > 0 {
+			return renderCaptureTranscriptFrom(speech, session.TranscriptStartOffsetMs.Int64, nil, session.UpdatedAt.Time, liveTranscriptNotice), nil
+		}
+	}
+	// Without live speech, only a recovered transcript can supply notes.
+	return s.renderCaptureTranscript(ctx, session, session.UpdatedAt.Time)
 }
 
 func (s *Service) settleCaptureQuickNotes(ctx context.Context, session store.CaptureSession, state string, notes []byte, title string) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		queries := s.queries.WithTx(tx)
-		settled, err := queries.SettleCaptureQuickNotes(ctx, store.SettleCaptureQuickNotesParams{ID: session.ID, State: textValue(state), Notes: notes})
-		if err != nil || settled == 0 {
+		status, err := queries.SettleCaptureQuickNotes(ctx, store.SettleCaptureQuickNotesParams{ID: session.ID, State: textValue(state), Notes: notes})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
 			return err
 		}
 		if label := strings.TrimSpace(title); state == "ready" && label != "" {
@@ -138,6 +200,6 @@ func (s *Service) settleCaptureQuickNotes(ctx context.Context, session store.Cap
 				return err
 			}
 		}
-		return roomevent.AppendCaptureSessionChanged(ctx, queries, session.TenantID, session.RoomID, session.CreatedByActorID, session.ID, "finalized")
+		return roomevent.AppendCaptureSessionChanged(ctx, queries, session.TenantID, session.RoomID, session.CreatedByActorID, session.ID, status)
 	})
 }

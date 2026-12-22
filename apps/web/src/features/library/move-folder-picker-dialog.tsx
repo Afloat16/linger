@@ -26,7 +26,10 @@ const rootId = "__root__";
 
 export function MoveFolderPickerDialog({
   currentParentId,
+  disabled = false,
   disabledFolderIds = noDisabledFolders,
+  error,
+  pending = false,
   folders,
   label,
   onCancel,
@@ -34,7 +37,10 @@ export function MoveFolderPickerDialog({
   rootLabel,
 }: {
   currentParentId?: string;
+  disabled?: boolean;
   disabledFolderIds?: ReadonlySet<string>;
+  error?: string;
+  pending?: boolean;
   folders: MoveFolder[];
   /** The name of what moves; without one the title says "document". */
   label: string | undefined;
@@ -97,17 +103,20 @@ export function MoveFolderPickerDialog({
 
   return (
     <ModalDialog
-      closeOnBackdrop
-      onClose={onCancel}
+      closeOnBackdrop={!pending}
+      onClose={() => {
+        if (!pending) onCancel();
+      }}
       size="lg"
       title={label ? t(m.moveTo, { name: label }) : t(m.moveDocumentTo)}
       footer={
         <>
-          <Button onClick={onCancel} tone="secondary">
+          <Button disabled={pending} onClick={onCancel} tone="secondary">
             {t(commonMessages.cancel)}
           </Button>
           <Button
-            disabled={!validTarget || targetId === currentTargetId}
+            loading={pending}
+            disabled={disabled || !validTarget || targetId === currentTargetId}
             onClick={() => onMove(targetId)}
             tone="primary"
           >
@@ -117,6 +126,11 @@ export function MoveFolderPickerDialog({
       }
     >
       <div className="px-5 py-4">
+        {error ? (
+          <p className="mb-3 text-sm text-app-danger" role="alert">
+            {error}
+          </p>
+        ) : null}
         <label className="relative block">
           <span className="sr-only">{t(m.searchFolders)}</span>
           <Icon

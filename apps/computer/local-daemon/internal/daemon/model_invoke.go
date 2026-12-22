@@ -101,6 +101,9 @@ func (d *Daemon) handleModelInvoke(ctx context.Context, stream transport.Stream,
 		}
 		d.modelInvokeMu.Unlock()
 	}
+	if entry != nil {
+		d.cancelRoomPrefixWarmup()
+	}
 	d.admissionMu.Unlock()
 	if entry == nil {
 		return d.sendModelInvoked(ctx, stream, command, request.InvokeID, result, time.Since(receivedAt))
@@ -278,6 +281,16 @@ func (d *Daemon) invokeModelWithLease(ctx context.Context, stream transport.Stre
 		Environment:             envOverrides,
 		StreamDeltas:            request.StreamDeltas,
 		OnDelta:                 onDelta,
+	}
+	if specs, ok := d.localModels.(localModelPiSpecProvider); ok && invokeReq.LocalEngine == "polystrata" &&
+		localmodels.IsLocalRuntimeModel(model) && request.Mode == provider.ModelInvokeStructured &&
+		!request.StreamDeltas && request.SessionKey == "" {
+		if spec, found := specs.PiSpecForModel(model); found {
+			if limit := d.resolveLocalModelContextWindow(command.RuntimeType, model, int(spec.ContextTokens)); limit > 0 {
+				spec.ContextTokens = uint64(limit)
+			}
+			invokeReq.PiPromptExceedsContext = spec.PolyStrataPromptExceedsContext
+		}
 	}
 	result := d.networkUnavailableModelInvoke(ctx, entry.id, command.RuntimeType, model, d.modelInvoker.Invoke(ctx, invokeReq))
 	if piNativeJSONSchema &&

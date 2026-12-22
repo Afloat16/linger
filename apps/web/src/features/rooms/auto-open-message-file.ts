@@ -25,10 +25,14 @@ export function selectAutoOpenMessageFile(
   if (
     message.author.kind !== "agent" ||
     message.message_kind !== "conversation" ||
+    message.continues === true ||
     message.card ||
-    // Voice recording completion posts meeting_notes alongside audio/transcript
-    // document cards; keep those messages quiet instead of popping open audio.
-    message.segments.some((segment) => segment.type === "meeting_notes")
+    // Archive recovery can deliver the recording files after the notes card.
+    message.segments.some(
+      (segment) =>
+        segment.type === "meeting_notes" ||
+        (segment.type === "document" && segment.capture_id !== undefined),
+    )
   ) {
     return null;
   }

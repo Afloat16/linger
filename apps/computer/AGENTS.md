@@ -11,8 +11,18 @@
   Computer tools, and the bundled Pi runtime.
 - The Desktop app (`apps/desktop`) ships the same Daemon and runs it as its
   child. A `desktop` config section selects Desktop mode: no
-  self-update, shutdown when stdin closes, status lines on stdout, and the
-  app's TeamHub CLI directory.
+  self-update, shutdown when stdin closes, status lines on stdout, the
+  `localmodels.apply_unified` / `localmodels.apply_unified_result` stdio RPC
+  for unified 3+1 `localmodels` hot-swaps (`KitUpdater.ApplyUnified` verifies
+  signed Schema 3 `app-manifest.json` records persisted as `manifestKind: "app-v3"`
+  in `<toolsRoot>/active.json`, drains active CLI jobs and inference calls,
+  runs isolated smoke tests + live `kit migrate` + `library status` verification,
+  rolls back and records `rejected.json` on failure, and asynchronously triggers
+  sequential idle `--stage-only` engine pre-warming), and the app's TeamHub CLI
+  directory. Independent periodic `v4/stable` `KitUpdater` polling and silent
+  daemon auto-apply are disabled in Desktop-managed daemon mode (`desktop`
+  config present) while remaining available for standalone headless daemons,
+  manual CLI commands, and `ApplyUnified` hot-swaps.
 - The Windows shell also runs its bundled binary with `--keep-online`
   or `--restore-power` before the resident daemon path. These modes run
   independently of enrollment and backend updates. `internal/platform/winpower`
@@ -162,39 +172,63 @@
     in-process kit swaps bump the tool generation, automatically invalidate
     cached Speech/TTS support probes and TTS voice lists, and asynchronously
     refresh wired `SpeechLibrary`/`TtsLibrary` publishers without restarting the
-    Daemon. `KitUpdater` (`kit_updater.go`, `kit_auto_update.go`) performs
-    background channel polling (90 s initial delay plus bounded jitter, 6 h
-    interval; disabled under `LINGER_LOCALMODELS_DEV_*`) against signed channel
-    feeds (probing `channels/v4/<ch>/` first, falling back to root
-    `channels/<ch>/` only when v4 is absent or ineligible for non-kill-switch
-    reasons such as partial rollout exclusion or a higher version floor — never
-    bypassing an explicit `rollout.percent == 0` kill-switch or a locally
-    rejected version in `rejected.json` — and going straight to region-ordered
-    npm dist-tag fallback on transport/5xx errors; optional
-    `LINGER_LOCALMODELS_KIT_FEED_URL` overrides the default feed URL). Every
-    outbound HTTP request is a strictly read-only HTTPS `GET` with constant
-    `User-Agent: linger-computer-daemon`, no cookie jar, no client-added query
-    strings, and redirect `Referer`/`Cookie`/`Authorization`/`X-Forwarded-For`
-    stripping; `computerID` is used strictly locally in `IsInRollout` SHA-256
-    bucketing. When automatic runtime updates are enabled (persisted default
-    `true` in `0600` `<toolsRoot>/auto-update.json`; overridable via
-    `LINGER_LOCALMODELS_KIT_AUTO_UPDATE=0|1`), background polls silently apply
-    ONLY signed, non-prerelease `stable` `npm-package-v2` thin kits through the
-    same verification, smoke-test, job-quiesced hot-swap, and automatic-rollback
-    pipeline, with deterministic per-`<version>:<sha256>` retry backoff and
-    failure suppression to prevent retry loops; turning the toggle off falls
-    back strictly to metadata-only checks plus manual apply. On apply, it reuses
-    any already-verified shared Python runtime for `npm-package-v2` kits
-    (downloading only the thin kit on cache hit) or downloads via region-ordered
-    mirrors over `netguard`-hardened HTTPS with exact SHA-256 verification,
-    unpacks safely with POSIX `0700`/`0600` permissions (Windows owner-only
-    private ACLs) and PEP 552 `.pyc` source mtime preservation, runs isolated
-    pre-activation smoke checks (`capabilities --json`, `library status --json`
-    validated through `mapStatusWithSpecs` with non-nil host metadata and
-    rejection of total model-row wipeouts, plus `speech status --json` /
-    `tts status --json` when declared in `capabilities`), waits only for active
-    CLI download/load/unload jobs (`ActiveJobCount`) without disturbing active
-    LLM inference leases, persists the verified bundled baseline in
+    Daemon. `KitUpdater` (`kit_updater.go`, `kit_auto_update.go`,
+    `kit_unified.go`) performs background channel polling (90 s initial delay
+    plus bounded jitter, 6 h interval; disabled in Desktop-managed daemon mode
+    when `desktop` config is present, where Desktop's `BundleUpdater` is the
+    sole update decision source via signed Schema 3 `app-manifest.json` and
+    `ApplyUnified`, and disabled under `LINGER_LOCALMODELS_DEV_*`) against
+    signed channel feeds for standalone headless daemons. Channel subscription defaults fail-closed to `["stable"]` regardless
+    of bundled baseline version (including `.devN`, `rc`, formal semver, or
+    empty baselines); opting into `next` requires an explicit channel policy
+    (`LINGER_LOCALMODELS_UPDATE_CHANNEL` > `LINGER_UPDATE_CHANNEL` / Desktop
+    `beta`/`canary` > `computer.json` `local_models.update_channel`, which
+    polls `["next", "stable"]`), an explicit `--channel next` CLI/control
+    request (which persists `requestedChannel: "next"` in `active.json` so it
+    survives restarts even on a formal baseline until overtaken or rolled back,
+    while unsolicited `next` records under default `stable` are retired with
+    `active_channel_disallowed`), or a direct `/manifest.json` feed URL.
+    Channel checks probe `channels/v4/<ch>/` first, falling back to root
+    `channels/<ch>/` only when v4 is absent (HTTP 403/404) or ineligible for
+    non-kill-switch reasons such as partial rollout exclusion or a higher
+    version floor — never bypassing an explicit `rollout.percent == 0`
+    kill-switch, a locally rejected version in `rejected.json`, or a v4
+    verification/policy failure (such as an invalid Ed25519 signature).
+    Explicit HTTP 403/404 responses on v4 (even if the legacy root probe
+    encounters a 5xx or transport error) or on root mean the channel pointer is
+    unpublished and never fall back to npm dist-tags; region-ordered npm
+    dist-tag fallback runs strictly on transport/DNS/timeout or HTTP 5xx CDN
+    outages (optional `LINGER_LOCALMODELS_KIT_FEED_URL` overrides the default
+    feed URL). Every outbound HTTP request is a strictly read-only HTTPS `GET`
+    with constant `User-Agent: linger-computer-daemon`, no cookie jar, no
+    client-added query strings, and redirect
+    `Referer`/`Cookie`/`Authorization`/`X-Forwarded-For` stripping;
+    `computerID` is used strictly locally in `IsInRollout` SHA-256 bucketing.
+    In standalone headless daemons when automatic runtime updates are enabled
+    (persisted default `true` in `0600` `<toolsRoot>/auto-update.json`;
+    overridable via `LINGER_LOCALMODELS_KIT_AUTO_UPDATE=0|1`), background polls
+    silently apply ONLY signed, non-prerelease `stable` `npm-package-v2` thin
+    kits (never auto-applying `next` or prerelease candidates even when opted
+    into `next`) through the same verification, smoke-test, job-quiesced
+    hot-swap, and automatic-rollback pipeline, with deterministic
+    per-`<version>:<sha256>` retry backoff and failure suppression to prevent
+    retry loops; turning the toggle off falls back strictly to metadata-only
+    checks plus manual apply. In Desktop-managed daemon mode (`desktop` config
+    present), background polling and silent daemon auto-apply are disabled so
+    Desktop's unified Schema 3 `BundleUpdater` -> `ApplyUnified` path is the
+    sole update orchestrator.
+    On apply, it reuses any already-verified shared Python runtime for
+    `npm-package-v2` kits (downloading only the thin kit on cache hit) or
+    downloads via region-ordered mirrors over `netguard`-hardened HTTPS with
+    exact SHA-256 verification, unpacks safely with POSIX `0700`/`0600`
+    permissions (Windows owner-only private ACLs) and PEP 552 `.pyc` source
+    mtime preservation, runs isolated pre-activation smoke checks
+    (`capabilities --json`, `library status --json` validated through
+    `mapStatusWithSpecs` with non-nil host metadata and rejection of total
+    model-row wipeouts, plus `speech status --json` / `tts status --json` when
+    declared in `capabilities`), waits only for active CLI download/load/unload
+    jobs (`ActiveJobCount`) without disturbing active LLM inference leases,
+    persists the verified bundled baseline in
     `<toolsRoot>/bundled.json` (`linger.localmodels-bundled/v1`) before the
     first bundled-to-active swap so restarts, rollbacks, incompatible/corrupt
     `active.json` retirements, and kit GC never lose the baseline, atomically
@@ -548,6 +582,51 @@
   deferred-server and rolling-upgrade compatibility and `pi-mcp.mjs` strips
   `tool_search` whenever no deferred server is configured so `WarmupPiPrefix`
   and every turn of a Run declare an identical static tool schema.
+- Typing-intent Layer-2 cold-Room prefix warm-up (`internal/daemon/room_prefix_warmup.go`,
+  `internal/localmodels/prefix_warmup.go`, `internal/provider/native/pi_prefix_warmup.go`):
+  only runs when `provider.prepare` carries `warm_prefix: true` (handled across
+  cold prepare, upgrading an in-flight prepare, and already-parked Pi residents;
+  read-only `parkedOnly` compose resolves never hold a runtime home claim and
+  are canceled and skipped immediately with zero join wait on `operation.start`
+  or `session.compact`) for a single-Agent PolyStrata Meta Room with no
+  persisted Pi session history (`Executor.PiSessionHasHistory`, failing closed
+  on errors). Source builds reporting `dev` follow the current wire contract
+  (upgrading together with Agent Service), while released Daemons `< 0.80.0`
+  never receive `warm_prefix`.
+  After a 300 ms debounce it probes loopback `GET /v1/status` fresh before each
+  eligible cold-Room warm-up (affirmative capability probes are never cached;
+  negative/skip decisions are cached for 30 s and cleared on
+  `InvalidateRoomPrefixWarmups`), requires explicit
+  `ephemeral_transactional=true` so older PolyStrata servers (including
+  `poly.16` advertising only `ephemeral_non_evicting=true`) and unsupported
+  engines remain on Layer-1, applies deterministic hardware/offload gating
+  (`ShouldRunRoomPrefixWarmup`: skips `all_cached=true` or
+  `prompt_per_second >= 600`; runs on offloaded, `< 500 tok/s`, or `<= 24.5 GiB`
+  fallback), executes one prefill-only Pi turn with
+  `strata_pin: {name: "linger-room-ephemeral", prefill_only: true, resident: "cache", require_transactional: true}`
+  (Layer-1 `ram`/`disk` pins omit `require_transactional`, while Layer-2
+  includes it so a backend swapped between `GET /v1/status` and `POST` refuses
+  or skips atomically with zero eviction), deduplicates the latest warmed
+  fingerprint per model for 5 minutes (a warmed-fingerprint cache hit still
+  establishes the newest compose sequence and cancels any pending older warm-up,
+  pre-admission skips keep the prior cached fingerprint intact, and admitting a
+  different prefix to prefill retires that model's prior cached fingerprint so
+  returning to Room A after Room B was admitted re-warms A), leaves an in-flight
+  Layer-2 warm-up intact when another Room sends a bare browse
+  (`warm_prefix: false`) hint (including for another runtime) to avoid
+  cross-window cancellation, assigns compose arrival order on the receive loop
+  before per-Context worker dispatch so an older queued or delayed compose
+  completion cannot cancel or overwrite a newer eligible Room's warm-up (while
+  bare browse hints and ineligible composes remain independent), replaces an
+  obsolete in-flight Pi prepare (model mismatch or invalidated epoch) instead of
+  coalescing when a fresh local Pi compose arrives (preserving `parkedOnly` with
+  zero foreground join wait when replacing a `parkedOnly` entry while Pi remains
+  parked), invalidates outstanding prepare epochs and cancels any matching pending or active Pi
+  warm-up slot on a same-context switch to another runtime or another Pi model
+  as well as on local model changes (`InvalidateRoomPrefixWarmups`), and cancels
+  immediately on a newer eligible Room's compose warm-up, `operation.start`,
+  `session.compact`, `model_invoke`, Agent stop, same-Room multi-Agent fan-out,
+  connection loss, or Daemon drain.
 
 - Default tests use deterministic providers and real fixture child processes;
   they never call a live model.
@@ -585,16 +664,20 @@
   anti-bot browser instance; TeamHub's `apps/teamhub/internal/permissionreview/card.go`
   retains rendering for the legacy virtual bundle ID
   `com.heylinger.isolated-antibot-browser` only for older Daemons.
-- Active macOS Computer Use windows are registered with the bundled
-  `LingerWindowShare.app` helper (`apps/desktop/packaging/mac/linger-window-share.swift`),
-  supervised by `internal/linger/localtools/window_share_darwin.go` to hold
-  native ScreenCaptureKit per-window capture streams (displaying macOS's
-  system menu bar screen-sharing indicator with no custom border overlay),
-  optionally render a same-process non-activating floating PiP preview panel
-  (`--pip`, implemented in `apps/desktop/packaging/mac/FloatingPIP.swift` and
-  controlled by the `pip` feature flag, with click ripples, auto-dodge away from
-  target clicks, multi-window tabs, and lock-free tool-boundary pause/resume via
-  `pauseGate` with timeout budget extension and snapshot revision invalidation),
+- Active macOS Computer Use windows are registered with one Manager-shared
+  bundled `LingerWindowShare.app` helper
+  (`apps/desktop/packaging/mac/linger-window-share.swift`), supervised by
+  `internal/linger/localtools/window_share_darwin.go` to hold native
+  ScreenCaptureKit per-window capture streams (displaying macOS's system menu
+  bar screen-sharing indicator with no custom border overlay), optionally render
+  a same-process non-activating floating PiP card stack (`--pip`, implemented in
+  `apps/desktop/packaging/mac/FloatingPIP.swift` and controlled by the `pip`
+  feature flag: 1 buttonless preview card per CUA task following that task's
+  active window, concurrent tasks stacked into a compact clickable card deck
+  with hover peek, click-to-promote back card, click-to-focus front card,
+  click ripples, frontmost-app auto-hide, auto-dodge away from target clicks,
+  and adaptive 30/5 FPS per stream; `pauseGate` remains wired in
+  `window_share_darwin.go` for mixed-version compatibility),
   and report active apps and stop commands to the Desktop purple tray indicator
   (`apps/desktop/src/main/tray.ts`, `tray-icon.ts`, `tray-menu.ts`). The same
   helper binary also exposes a ScreenCaptureKit-free `--query-daemon` JSON-line

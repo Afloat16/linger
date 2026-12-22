@@ -104,6 +104,10 @@ type Options struct {
 	// WithPiSettingsSync coordinates managed Pi settings.json writes with an
 	// active localmodels source apply when provided.
 	WithPiSettingsSync func(func())
+	// BeforeModelTeardown is invoked outside Library locks before model unload,
+	// remove, reload, engine-upgrade restart, or Library shutdown tears down a
+	// loaded model server so external speculative warm-ups can cancel first.
+	BeforeModelTeardown func()
 	// Now overrides the clock; nil uses time.Now.
 	Now func() time.Time
 }
@@ -181,6 +185,7 @@ type Library struct {
 	polySlotGenerations map[string]uint64
 	prober              *concurrencyProber
 	warmupPrefix        func(ctx context.Context, target PrefixWarmupTarget) (bool, error)
+	beforeModelTeardown func()
 	prefixWarmups       map[string]*activePrefixWarmup
 	prefixWarmed        map[string]prefixWarmupFingerprint
 	// causes holds, by model, the cause the last job's error line gave. The
@@ -278,6 +283,13 @@ type Library struct {
 	launchCancel    context.CancelFunc
 	activePreLaunch int
 	preLaunchZero   chan struct{}
+	// Background engine prefetch state (guarded by mu): sequential --stage-only
+	// engine pre-warming triggered after a kit swap yields immediately to user
+	// library actions, kit swaps, StopAll, or Close.
+	prefetchCancel        context.CancelFunc
+	prefetchActive        bool
+	prefetchUserPreempt   int
+	stagedPrefetchTargets map[string]string
 }
 
 type cachedHealthEndpoint struct {
@@ -322,9 +334,10 @@ func New(options Options) *Library {
 		toolHandle: handle, environment: options.Environment, jobDirectory: options.JobDirectory,
 		publish: options.Publish, runtimeChanged: options.RuntimeChanged, catalogChanged: options.CatalogChanged,
 		progressInterval: options.ProgressInterval, statusTimeout: options.StatusTimeout, actionTimeout: options.ActionTimeout,
-		ensureLoadTimeout: options.EnsureLoadTimeout,
-		warmupPrefix:      options.WarmupPrefix,
-		idleUnloadTTL:     idleUnloadTTL, idleSweepInterval: idleSweepInterval,
+		ensureLoadTimeout:   options.EnsureLoadTimeout,
+		warmupPrefix:        options.WarmupPrefix,
+		beforeModelTeardown: options.BeforeModelTeardown,
+		idleUnloadTTL:       idleUnloadTTL, idleSweepInterval: idleSweepInterval,
 		managedPiRoots:     options.ManagedPiRoots,
 		withPiSettingsSync: options.WithPiSettingsSync,
 		now:                nowFunc, healthCheck: gatewayAnswers, ctx: ctx, stop: stop, jobs: make(map[string]*job), downloadTracker: newDownloadProgressTracker(defaultDownloadStallGrace), probes: make(map[string]*activeProbe), probeUnknown: make(map[string]probeFingerprint),
@@ -425,6 +438,62 @@ func (l *Library) ActiveJobCount() int {
 	return count
 }
 
+// ActiveInferenceLeaseCount reports the total number of active local model
+// inference leases across all models. Used by unified 3+1 kit swaps to wait
+// for active inference requests to drain without interrupting running turns.
+func (l *Library) ActiveInferenceLeaseCount() int {
+	if l == nil {
+		return 0
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	total := 0
+	for _, act := range l.activity {
+		if act != nil && act.activeLeases > 0 {
+			total += act.activeLeases
+		}
+	}
+	return total
+}
+
+func (l *Library) cancelBackgroundPrefetchLocked() {
+	if l.prefetchCancel != nil {
+		l.prefetchCancel()
+		l.prefetchCancel = nil
+	}
+}
+
+// CancelBackgroundEnginePrefetch cancels any in-flight background --stage-only
+// engine prefetch pass. Safe to call when l is nil or idle.
+func (l *Library) CancelBackgroundEnginePrefetch() {
+	if l == nil {
+		return
+	}
+	l.mu.Lock()
+	l.cancelBackgroundPrefetchLocked()
+	l.mu.Unlock()
+}
+
+func (l *Library) beginUserPrefetchPreemption() func() {
+	if l == nil {
+		return func() {}
+	}
+	l.mu.Lock()
+	l.prefetchUserPreempt++
+	l.cancelBackgroundPrefetchLocked()
+	l.mu.Unlock()
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			l.mu.Lock()
+			if l.prefetchUserPreempt > 0 {
+				l.prefetchUserPreempt--
+			}
+			l.mu.Unlock()
+		})
+	}
+}
+
 func (l *Library) isStoppingOrClosed() bool {
 	stopping, _ := l.stopState()
 	return stopping
@@ -459,12 +528,14 @@ func (l *Library) Close() {
 	}
 	l.cancelAllPrefixWarmupsLocked()
 	l.cancelStartupRestoreLocked()
+	l.cancelBackgroundPrefetchLocked()
 	clear(l.pendingEngineUpgrades)
 	if l.launchCancel != nil {
 		l.launchCancel()
 		l.launchCancel = nil
 	}
 	l.mu.Unlock()
+	l.notifyBeforeModelTeardown()
 	l.wg.Wait()
 }
 
@@ -553,6 +624,7 @@ func (l *Library) reserveLaunch(gen uint64) *wire.LocalModelActionRefusal {
 func (l *Library) beginStopAll() func() {
 	l.mu.Lock()
 	l.cancelStartupRestoreLocked()
+	l.cancelBackgroundPrefetchLocked()
 	clear(l.pendingEngineUpgrades)
 	l.stoppingCount++
 	l.stopGen++
@@ -1699,6 +1771,7 @@ func (l *Library) UnloadAllLoaded(ctx context.Context) {
 		l.cancelPrefixWarmupLocked(modelID)
 		l.unloading[modelID] = struct{}{}
 		l.mu.Unlock()
+		l.notifyBeforeModelTeardown()
 
 		unloadCtx, cancel := context.WithTimeout(ctx, l.actionTimeout)
 		_, exitCode, err := l.runOnce(unloadCtx, Action{Name: ActionUnload, Model: modelID})
@@ -2093,6 +2166,7 @@ func (l *Library) Act(ctx context.Context, action Action, deadline time.Time) (r
 		}
 		return nil, true
 	case ActionDownload:
+		defer l.beginUserPrefetchPreemption()()
 		l.mu.Lock()
 		known := l.current != nil
 		l.mu.Unlock()
@@ -2102,15 +2176,19 @@ func (l *Library) Act(ctx context.Context, action Action, deadline time.Time) (r
 		}
 		return l.startJob(ctx, action, deadline)
 	case ActionLoad:
+		defer l.beginUserPrefetchPreemption()()
 		return l.startLoad(ctx, action, deadline, false)
 	case ActionUpgradeEngine:
+		defer l.beginUserPrefetchPreemption()()
 		return l.startEngineUpgrade(ctx, action, deadline)
 	case ActionCancel:
+		defer l.beginUserPrefetchPreemption()()
 		if l.cancelDeferredEngineUpgrade(action.Model) {
 			return nil, true
 		}
 		return l.runAction(ctx, action, deadline)
 	case ActionUnload, ActionRemove:
+		defer l.beginUserPrefetchPreemption()()
 		l.mu.Lock()
 		delete(l.pendingEngineUpgrades, action.Model)
 		delete(l.engineUpgradeNotices, action.Model)
@@ -2344,6 +2422,7 @@ func (l *Library) startLoad(ctx context.Context, action Action, deadline time.Ti
 		}
 		refreshOnRefusal := false
 		if l.needsUnloadBeforeLoad(launchCtx, action.Model) {
+			l.cancelPrefixWarmup(action.Model)
 			unloadCtx, cancel := context.WithTimeout(launchCtx, l.actionTimeout)
 			stdout, exitCode, err := l.runOnce(unloadCtx, Action{Name: ActionUnload, Model: action.Model})
 			cancel()
@@ -2613,6 +2692,9 @@ func (l *Library) superviseJob(action Action, events <-chan libraryEvent, ended 
 				l.jobs[action.Model] = &job{action: action}
 				delete(l.causes, action.Model)
 				l.mu.Unlock()
+				if action.Name == ActionLoad {
+					l.notifyBeforeModelTeardown()
+				}
 			}
 			answer.give(refusal)
 		}
@@ -3263,6 +3345,9 @@ func (l *Library) EnsureLoaded(ctx context.Context, piModel string) error {
 	cached = l.rowLocked(func(model wire.LocalModel) bool { return sameLocalPiModel(model.PiModel, piModel) })
 	unloading := cached != nil && (l.isUnloadingLocked(cached.ID) || l.isEngineRestartingLocked(cached.ID))
 	snapshotTrusted := !l.settleWaited || l.postSettleSnapshot
+	if !known || cached != nil {
+		l.cancelBackgroundPrefetchLocked()
+	}
 	l.mu.Unlock()
 	if known && cached == nil {
 		return nil
@@ -3690,6 +3775,9 @@ func (l *Library) AcquireUse(piModel string) func() {
 		}
 	}
 	var preemptCancels []context.CancelFunc
+	if len(ids) > 0 {
+		l.cancelBackgroundPrefetchLocked()
+	}
 	for _, id := range ids {
 		act := l.activity[id]
 		if act == nil {
@@ -3734,6 +3822,7 @@ func (l *Library) AcquireUse(piModel string) func() {
 			l.mu.Unlock()
 			for _, item := range deferred {
 				if item.overlayID != 0 {
+					l.notifyBeforeModelTeardown()
 					l.publishEngineUpgradeSnapshot(true)
 				}
 				l.launchDeferredEngineUpgrade(item.action, item.overlayID)
@@ -4133,6 +4222,7 @@ func (l *Library) idleUnloadOne(id string, ensure *ensureLoad) {
 	l.cancelPrefixWarmupLocked(id)
 	l.unloading[id] = struct{}{}
 	l.mu.Unlock()
+	l.notifyBeforeModelTeardown()
 	defer func() {
 		l.mu.Lock()
 		delete(l.unloading, id)

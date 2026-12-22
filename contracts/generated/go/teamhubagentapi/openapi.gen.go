@@ -44,6 +44,7 @@ const (
 	AgentApiErrorCodeArtifactPathConflict       AgentApiErrorCode = "artifact_path_conflict"
 	AgentApiErrorCodeArtifactReferenceInvalid   AgentApiErrorCode = "artifact_reference_invalid"
 	AgentApiErrorCodeArtifactVersionConflict    AgentApiErrorCode = "artifact_version_conflict"
+	AgentApiErrorCodeConflict                   AgentApiErrorCode = "conflict"
 	AgentApiErrorCodeConnectionNotActive        AgentApiErrorCode = "connection_not_active"
 	AgentApiErrorCodeConnectionNotFound         AgentApiErrorCode = "connection_not_found"
 	AgentApiErrorCodeContextIdentityInvalid     AgentApiErrorCode = "context_identity_invalid"
@@ -68,6 +69,7 @@ const (
 	AgentApiErrorCodeProviderKeyRequired        AgentApiErrorCode = "provider_key_required"
 	AgentApiErrorCodeProviderRateLimited        AgentApiErrorCode = "provider_rate_limited"
 	AgentApiErrorCodeProviderUnavailable        AgentApiErrorCode = "provider_unavailable"
+	AgentApiErrorCodeRateLimited                AgentApiErrorCode = "rate_limited"
 	AgentApiErrorCodeSearchKeyRequested         AgentApiErrorCode = "search_key_requested"
 	AgentApiErrorCodeSearchQuotaExhausted       AgentApiErrorCode = "search_quota_exhausted"
 	AgentApiErrorCodeTaskFinishConflict         AgentApiErrorCode = "task_finish_conflict"
@@ -95,6 +97,8 @@ func (e AgentApiErrorCode) Valid() bool {
 	case AgentApiErrorCodeArtifactReferenceInvalid:
 		return true
 	case AgentApiErrorCodeArtifactVersionConflict:
+		return true
+	case AgentApiErrorCodeConflict:
 		return true
 	case AgentApiErrorCodeConnectionNotActive:
 		return true
@@ -143,6 +147,8 @@ func (e AgentApiErrorCode) Valid() bool {
 	case AgentApiErrorCodeProviderRateLimited:
 		return true
 	case AgentApiErrorCodeProviderUnavailable:
+		return true
+	case AgentApiErrorCodeRateLimited:
 		return true
 	case AgentApiErrorCodeSearchKeyRequested:
 		return true
@@ -584,6 +590,24 @@ func (e AgentMessageTreeResourceStatus) Valid() bool {
 	case AgentMessageTreeResourceStatusPublished:
 		return true
 	case AgentMessageTreeResourceStatusReused:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AgentPersonalProfileWriteRequestLanguage.
+const (
+	En   AgentPersonalProfileWriteRequestLanguage = "en"
+	ZhCN AgentPersonalProfileWriteRequestLanguage = "zh-CN"
+)
+
+// Valid indicates whether the value is a known member of the AgentPersonalProfileWriteRequestLanguage enum.
+func (e AgentPersonalProfileWriteRequestLanguage) Valid() bool {
+	switch e {
+	case En:
+		return true
+	case ZhCN:
 		return true
 	default:
 		return false
@@ -1649,6 +1673,21 @@ func (e ResolveConnectorAccount200JSONResponseBodyStatus) Valid() bool {
 	}
 }
 
+// Defines values for WithdrawConnectorConfirmation200JSONResponseBodyStatus.
+const (
+	Withdrawn WithdrawConnectorConfirmation200JSONResponseBodyStatus = "withdrawn"
+)
+
+// Valid indicates whether the value is a known member of the WithdrawConnectorConfirmation200JSONResponseBodyStatus enum.
+func (e WithdrawConnectorConfirmation200JSONResponseBodyStatus) Valid() bool {
+	switch e {
+	case Withdrawn:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for RequestAgentBrowserConnection200JSONResponseBodyStatus.
 const (
 	RequestAgentBrowserConnection200JSONResponseBodyStatusConnectionRequested RequestAgentBrowserConnection200JSONResponseBodyStatus = "connection_requested"
@@ -2614,12 +2653,18 @@ type AgentPersonalProfileQueryRequest = map[string]interface{}
 type AgentPersonalProfileResponse struct {
 	// Current The current revision, or null when the owner has no Personal Profile yet.
 	Current *AgentPersonalProfileRevision `json:"current"`
+
+	// OutputLanguage The owner's language tag for Profile prose, including the first revision.
+	OutputLanguage *string `json:"output_language,omitempty"`
 }
 
 // AgentPersonalProfileRevision The current revision, or null when the owner has no Personal Profile yet.
 type AgentPersonalProfileRevision struct {
 	// CreatedAt UTC timestamp in RFC 3339 format with an explicit offset.
 	CreatedAt Timestamp `json:"created_at"`
+
+	// Language Language of this revision, absent when unknown. Compare with output_language on a substantive update.
+	Language *string `json:"language,omitempty"`
 
 	// Markdown The Markdown TeamHub rendered from profile; edit profile, not this.
 	Markdown string `json:"markdown"`
@@ -2630,6 +2675,9 @@ type AgentPersonalProfileRevision struct {
 	// RevisionId Opaque, case-sensitive identifier. Clients must not infer type or time from it.
 	RevisionId Id        `json:"revision_id"`
 	SourceApps *[]string `json:"source_apps,omitempty"`
+
+	// TranslateOnUpdate Whether a substantive update must translate all prose. Absent when the revision has no language tag.
+	TranslateOnUpdate *bool `json:"translate_on_update,omitempty"`
 }
 
 // AgentPersonalProfileWriteRequest defines model for AgentPersonalProfileWriteRequest.
@@ -2640,12 +2688,18 @@ type AgentPersonalProfileWriteRequest struct {
 	// InvocationId Stable SHA-256 operation identity derived by the CLI from the Agent identity, command, and caller operation ID. Credential rotation and Runtime restarts do not change it.
 	InvocationId AgentInvocationId `json:"invocation_id"`
 
+	// Language The output_language used to draft this revision. Older clients may omit it.
+	Language *AgentPersonalProfileWriteRequestLanguage `json:"language,omitempty"`
+
 	// Profile The structured Personal Profile. Text fields are plain text: no line may start with "#", and scripts and images are rejected. Individual modules may be empty, while at least one module must carry content. TeamHub renders the Markdown (omitting empty modules). Invalid documents are rejected with profile_document_invalid or profile_module_empty and an issue naming the field.
 	Profile PersonalProfileDocument `json:"profile"`
 
 	// SourceApps App keys actually used as evidence for this complete Profile; omit when unknown.
 	SourceApps *[]string `json:"source_apps,omitempty"`
 }
+
+// AgentPersonalProfileWriteRequestLanguage The output_language used to draft this revision. Older clients may omit it.
+type AgentPersonalProfileWriteRequestLanguage string
 
 // AgentPersonalProfileWriteResponse defines model for AgentPersonalProfileWriteResponse.
 type AgentPersonalProfileWriteResponse struct {
@@ -3322,6 +3376,9 @@ type DocumentCommentTextSegment struct {
 
 // DocumentSegment defines model for DocumentSegment.
 type DocumentSegment struct {
+	// CaptureId Opaque, case-sensitive identifier. Clients must not infer type or time from it.
+	CaptureId *Id `json:"capture_id,omitempty"`
+
 	// Content User-visible Document label included in raw_message.
 	Content string `json:"content"`
 
@@ -3394,7 +3451,7 @@ type Id = string
 // ManifestVersion Immutable strict Semantic Version for a Skill Manifest.
 type ManifestVersion = string
 
-// MeetingNotesSegment A finished recording's quick notes, which TeamHub writes from its transcript after posting the recording and transcript. Clients read them from the Capture's quick_notes. Only TeamHub creates it.
+// MeetingNotesSegment A recording's quick notes. TeamHub may post this segment before the recording and transcript when recovering speech. Clients read the Capture's quick_notes. Only TeamHub creates it.
 type MeetingNotesSegment struct {
 	// CaptureId Opaque, case-sensitive identifier. Clients must not infer type or time from it.
 	CaptureId Id `json:"capture_id"`
@@ -3977,6 +4034,14 @@ type SetConnectorAutoRemindersJSONBody struct {
 	Enabled      bool   `json:"enabled"`
 }
 
+// WithdrawConnectorConfirmationJSONBody defines parameters for WithdrawConnectorConfirmation.
+type WithdrawConnectorConfirmationJSONBody struct {
+	InteractionId string `json:"interaction_id"`
+}
+
+// WithdrawConnectorConfirmation200JSONResponseBodyStatus defines parameters for WithdrawConnectorConfirmation.
+type WithdrawConnectorConfirmation200JSONResponseBodyStatus string
+
 // PrepareConnectorFileUploadJSONBody defines parameters for PrepareConnectorFileUpload.
 type PrepareConnectorFileUploadJSONBody struct {
 	ConnectionId string `json:"connection_id"`
@@ -4043,6 +4108,15 @@ type RequestAgentComputerPermissions200JSONResponseBodyStatus string
 // GetAgentComputerPermissionsJSONBody defines parameters for GetAgentComputerPermissions.
 type GetAgentComputerPermissionsJSONBody = map[string]interface{}
 
+// PostAgentComputerProgressScreenshotMultipartBody defines parameters for PostAgentComputerProgressScreenshot.
+type PostAgentComputerProgressScreenshotMultipartBody struct {
+	// File Raw screenshot image bytes, filename "screenshot", at most 5 MiB.
+	File openapi_types.File `json:"file"`
+
+	// Metadata Strict JSON metadata object (at most 16 KiB) sent before the file part: invocation_id, media_type (image/jpeg, image/png, or image/webp), size_bytes (1..5242880), sha256 (64 lowercase hex), optional filename (validated; stored name is server-derived), and optional summary (single-line plain text up to 120 runes, no URLs, @mentions, or Markdown syntax; omit for image-only).
+	Metadata string `json:"metadata"`
+}
+
 // PublicListAgentCLIFilesParams defines parameters for PublicListAgentCLIFiles.
 type PublicListAgentCLIFilesParams struct {
 	AfterId *string `form:"after_id,omitempty" json:"after_id,omitempty"`
@@ -4105,6 +4179,9 @@ type ListConnectorAutoRemindersJSONRequestBody = ListConnectorAutoRemindersJSONB
 // SetConnectorAutoRemindersJSONRequestBody defines body for SetConnectorAutoReminders for application/json ContentType.
 type SetConnectorAutoRemindersJSONRequestBody SetConnectorAutoRemindersJSONBody
 
+// WithdrawConnectorConfirmationJSONRequestBody defines body for WithdrawConnectorConfirmation for application/json ContentType.
+type WithdrawConnectorConfirmationJSONRequestBody WithdrawConnectorConfirmationJSONBody
+
 // ListAgentConnectedAppsJSONRequestBody defines body for ListAgentConnectedApps for application/json ContentType.
 type ListAgentConnectedAppsJSONRequestBody = AgentListConnectedAppsRequest
 
@@ -4140,6 +4217,9 @@ type RequestAgentComputerPermissionsJSONRequestBody RequestAgentComputerPermissi
 
 // GetAgentComputerPermissionsJSONRequestBody defines body for GetAgentComputerPermissions for application/json ContentType.
 type GetAgentComputerPermissionsJSONRequestBody = GetAgentComputerPermissionsJSONBody
+
+// PostAgentComputerProgressScreenshotMultipartRequestBody defines body for PostAgentComputerProgressScreenshot for multipart/form-data ContentType.
+type PostAgentComputerProgressScreenshotMultipartRequestBody PostAgentComputerProgressScreenshotMultipartBody
 
 // SubmitAgentCreationApprovalRequestJSONRequestBody defines body for SubmitAgentCreationApprovalRequest for application/json ContentType.
 type SubmitAgentCreationApprovalRequestJSONRequestBody = AgentRoomCreationApprovalRequest
